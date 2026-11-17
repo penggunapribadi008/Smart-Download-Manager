@@ -1,0 +1,74 @@
+# Smart Download Manager
+
+Download manager desktop dengan unduhan multi-koneksi, resume, integrasi browser, dan tray.
+Dibangun dengan **Tauri 2 (Rust)** untuk engine dan **HTML/CSS/JS** untuk tampilan (desain dari Figma).
+
+## Build lewat GitHub (tanpa install apa pun di PC)
+
+1. Buat repositori baru di GitHub, lalu unggah seluruh isi folder ini (termasuk folder `.github`).
+2. Buka tab **Actions** → pilih workflow **Build Smart Download Manager** → **Run workflow**.
+3. Tunggu sekitar 8–15 menit (build pertama paling lama).
+4. Buka run yang selesai → bagian **Artifacts** → unduh **SmartDownloadManager-windows** → jalankan installer `.exe`.
+
+Untuk rilis resmi: buat tag `v0.1.0` dan push. Installer otomatis terlampir di halaman **Releases**.
+
+> Kode ini ditulis tanpa bisa dikompilasi di lingkungan penulisnya. Jika build gagal, salin pesan error
+> dari log Actions (bagian merah) ke Claude; biasanya perbaikannya satu atau dua baris.
+
+## Menjalankan lokal (opsional)
+
+Butuh Node.js 20+, Rust stable, dan WebView2 (sudah ada di Windows 11).
+
+```
+npm install
+npm run dev      # mode pengembangan
+npm run build    # buat installer
+```
+
+## Memasang ekstensi browser (Chrome / Edge)
+
+1. Buka `chrome://extensions` (atau `edge://extensions`), nyalakan **Mode pengembang**.
+2. Klik **Muat yang belum dikemas** dan pilih folder `extensions/chromium`.
+3. Di aplikasi, buka **Pengaturan** dan salin **Token pairing**.
+4. Di ekstensi, buka **Opsi**, tempel token, lalu **Simpan**.
+
+Setelah itu unduhan dari browser otomatis muncul di dialog **Unduhan baru**. Klik kanan tautan juga menyediakan
+**Unduh dengan Smart Download Manager**. Jika aplikasi tidak berjalan, browser mengunduh seperti biasa.
+
+## Struktur
+
+```
+src-tauri/src/engine.rs   engine: probe URL, unduhan bersegmen, resume, status, kecepatan
+src-tauri/src/server.rs   server lokal 127.0.0.1:38597 untuk ekstensi (token + cek Origin)
+src-tauri/src/main.rs     jendela, tray, perintah (command) ke UI
+src/                      UI: index.html (utama), dialog.html (Unduhan baru, Progres, Selesai, Pengaturan)
+extensions/chromium/      ekstensi Chrome/Edge (Manifest V3)
+src-tauri/icons/          ikon aplikasi (dibuat dari ikon bola dunia)
+.github/workflows/        build Windows di GitHub Actions
+```
+
+Data pengguna (daftar unduhan, pengaturan, token) disimpan di folder data aplikasi:
+`%APPDATA%\com.rama.smartdownloadmanager`.
+
+## Status fitur
+
+| Fitur | Status |
+|---|---|
+| Unduhan multi-koneksi (hingga 32 segmen) + resume | Ada |
+| Simpan status, lanjut setelah aplikasi ditutup | Ada |
+| Percobaan ulang otomatis saat koneksi putus | Ada |
+| Dialog Unduhan baru (ikon jenis file + kategori ala IDM) | Ada |
+| Progres pipih + minimize + minimize ke tray | Ada |
+| Unduhan selesai (Buka folder / Buka file) | Ada |
+| Tray (buka, jeda semua, lanjutkan semua, keluar) | Ada |
+| Ekstensi Chrome/Edge + token pairing | Ada |
+| Tema terang dan gelap | Ada |
+| Pengaturan dasar (koneksi, tray, port, token) | Ada, desain belum dari Figma |
+| Antrian sungguhan, penjadwal, batas kecepatan | Belum |
+| Pembagian segmen dinamis | Belum |
+| Video grabber HLS/DASH | Belum |
+| Unduh massal, proxy, checksum | Belum |
+| Ekstensi Firefox | Belum |
+| Pemilih folder (tombol folder) | Belum, ketik path manual |
+
+Detail rencana ada di dokumen PRD dan Handoff.

@@ -1,0 +1,851 @@
+//! Engine unduhan: probe URL, unduhan bersegmen (multi-koneksi), resume, penyimpanan status.
+//! Tidak bergantung pada UI selain mengirim event lewat AppHandle.
+
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use std::collections::HashMap;
+use std::io::SeekFrom;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::{AsyncSeekExt, AsyncWriteExt};
+
+pub const RUN: u8 = 0;
+pub const PAUSE: u8 = 1;
+pub const CANCEL: u8 = 2;
+
+// ---------- tipe data ----------
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Seg {
+    pub start: u64,
+    pub end: u64, // inklusif
+    pub done: u64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Download {
+    pub id: String,
+    pub url: String,
+    pub filename: String,
+    pub dir: String,
+    pub category: String,
+    pub size: u64,
+    pub downloaded: u64,
+    /// queued | running | paused | done | error
+    pub status: String,
+    pub resumable: bool,
+    pub segments: Vec<Seg>,
+    pub referer: Option<String>,
+    pub cookies: Option<String>,
+    pub created_at: u64,
+    pub finished_at: Option<u64>,
+    pub error: Option<String>,
+    #[serde(default)]
+    pub speed: f64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub connections: u32,
+    pub close_to_tray: bool,
+    pub show_done_window: bool,
+    pub port: u16,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            connections: 8,
+            close_to_tray: true,
+            show_done_window: true,
+            port: 38597,
+        }
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct NewReq {
+    pub url: String,
+    pub filename: Option<String>,
+    pub referer: Option<String>,
+    pub cookies: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+pub struct ProbeInfo {
+    pub filename: String,
+    pub size: u64,
+    pub resumable: bool,
+    pub category: String,
+    pub https: bool,
+}
+
+pub struct Entry {
+    pub dl: Download,
+    pub ctrl: Arc<AtomicU8>,
+    pub last: u64,
+}
+
+pub struct Core {
+    pub map: Mutex<HashMap<String, Entry>>,
+    pub client: reqwest::Client,
+    pub settings: Mutex<Settings>,
+    pub data_dir: PathBuf,
+    pub pending: Mutex<Option<NewReq>>,
+    pub token: String,
+    pub app: AppHandle,
+}
+
+// ---------- util ----------
+
+pub fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn read_json<T: DeserializeOwned>(p: &Path) -> Option<T> {
+    let bytes = std::fs::read(p).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+pub fn category_of(name: &str) -> &'static str {
+    let ext = name.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "zip" | "rar" | "7z" | "gz" | "tgz" | "tar" | "bz2" | "xz" | "iso" => "compressed",
+        "exe" | "msi" | "dmg" | "pkg" | "deb" | "rpm" | "apk" | "appimage" | "msix" => "program",
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "flv" | "wmv" | "ts" | "m3u8" | "mpg" | "mpeg" | "3gp" => "video",
+        "mp3" | "flac" | "aac" | "wav" | "ogg" | "m4a" | "wma" | "opus" => "music",
+        _ => "document",
+    }
+}
+
+pub fn default_dir(category: &str) -> String {
+    let base = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
+    let sub = match category {
+        "compressed" => "Compressed",
+        "program" => "Program",
+        "video" => "Video",
+        "music" => "Music",
+        _ => "Document",
+    };
+    base.join(sub).to_string_lossy().to_string()
+}
+
+pub fn sanitize(n: &str) -> String {
+    let s: String = n
+        .chars()
+        .map(|c| {
+            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    s.trim().trim_matches('.').to_string()
+}
+
+fn filename_from_cd(v: &str) -> Option<String> {
+    let lower = v.to_ascii_lowercase();
+    if let Some(i) = lower.find("filename*=") {
+        let rest = v[i + 10..].split(';').next()?.trim();
+        let val = rest.splitn(3, '\'').last()?;
+        let dec = percent_encoding::percent_decode_str(val)
+            .decode_utf8_lossy()
+            .to_string();
+        if !dec.is_empty() {
+            return Some(dec);
+        }
+    }
+    if let Some(i) = lower.find("filename=") {
+        let rest = v[i + 9..].split(';').next()?.trim().trim_matches('"');
+        if !rest.is_empty() {
+            return Some(rest.to_string());
+        }
+    }
+    None
+}
+
+fn filename_from_url(url: &str) -> Option<String> {
+    let u = reqwest::Url::parse(url).ok()?;
+    let last = u.path_segments()?.last()?.to_string();
+    let dec = percent_encoding::percent_decode_str(&last)
+        .decode_utf8_lossy()
+        .to_string();
+    if dec.is_empty() {
+        None
+    } else {
+        Some(dec)
+    }
+}
+
+fn make_segments(size: u64, resumable: bool, conns: u32) -> Vec<Seg> {
+    if !resumable || size == 0 {
+        return vec![Seg {
+            start: 0,
+            end: if size > 0 { size - 1 } else { 0 },
+            done: 0,
+        }];
+    }
+    let n = std::cmp::max(1, std::cmp::min(conns as u64, size / (1024 * 1024)));
+    let part = size / n;
+    (0..n)
+        .map(|i| {
+            let start = i * part;
+            let end = if i == n - 1 { size - 1 } else { start + part - 1 };
+            Seg { start, end, done: 0 }
+        })
+        .collect()
+}
+
+// ---------- probe ----------
+
+pub async fn probe(
+    client: &reqwest::Client,
+    url: &str,
+    referer: Option<&str>,
+    cookies: Option<&str>,
+) -> Result<ProbeInfo, String> {
+    let parsed = reqwest::Url::parse(url).map_err(|_| "Tautan tidak valid".to_string())?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return Err("Hanya mendukung tautan http dan https".into());
+    }
+    let mut req = client
+        .get(url)
+        .header("Range", "bytes=0-0")
+        .header("Accept-Encoding", "identity");
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    if let Some(c) = cookies {
+        req = req.header("Cookie", c);
+    }
+    let resp = tokio::time::timeout(Duration::from_secs(25), req.send())
+        .await
+        .map_err(|_| "Server tidak merespons".to_string())?
+        .map_err(|e| format!("Gagal terhubung: {}", e))?;
+    let st = resp.status().as_u16();
+    if !(200..300).contains(&st) {
+        return Err(format!("Server menjawab HTTP {}", st));
+    }
+    let hdr = |k: &str| -> Option<String> {
+        resp.headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.to_string())
+    };
+    let (size, resumable) = if st == 206 {
+        let total = hdr("content-range")
+            .and_then(|v| v.rsplit('/').next().map(|s| s.trim().to_string()))
+            .and_then(|s| s.parse::<u64>().ok())
+            .unwrap_or(0);
+        (total, total > 0)
+    } else {
+        (resp.content_length().unwrap_or(0), false)
+    };
+    let raw = hdr("content-disposition")
+        .and_then(|v| filename_from_cd(&v))
+        .or_else(|| filename_from_url(url))
+        .unwrap_or_else(|| "unduhan".to_string());
+    let mut filename = sanitize(&raw);
+    if filename.is_empty() {
+        filename = "unduhan".into();
+    }
+    let category = category_of(&filename).to_string();
+    Ok(ProbeInfo {
+        filename,
+        size,
+        resumable,
+        category,
+        https: parsed.scheme() == "https",
+    })
+}
+
+// ---------- Core ----------
+
+impl Core {
+    pub fn new(app: &AppHandle) -> Arc<Core> {
+        let data_dir = app
+            .path()
+            .app_data_dir()
+            .unwrap_or_else(|_| PathBuf::from("."));
+        let _ = std::fs::create_dir_all(&data_dir);
+        let settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
+        let token = std::fs::read_to_string(data_dir.join("token.txt"))
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                let t = uuid::Uuid::new_v4().to_string();
+                let _ = std::fs::write(data_dir.join("token.txt"), &t);
+                t
+            });
+        let list: Vec<Download> = read_json(&data_dir.join("downloads.json")).unwrap_or_default();
+        let mut map = HashMap::new();
+        for mut d in list {
+            if d.status == "running" {
+                d.status = "paused".into();
+            }
+            d.speed = 0.0;
+            let last = d.downloaded;
+            map.insert(
+                d.id.clone(),
+                Entry {
+                    dl: d,
+                    ctrl: Arc::new(AtomicU8::new(PAUSE)),
+                    last,
+                },
+            );
+        }
+        let client = reqwest::Client::builder()
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) SmartDownloadManager/0.1")
+            .redirect(reqwest::redirect::Policy::limited(10))
+            .connect_timeout(Duration::from_secs(20))
+            .build()
+            .expect("gagal membuat HTTP client");
+        Arc::new(Core {
+            map: Mutex::new(map),
+            client,
+            settings: Mutex::new(settings),
+            data_dir,
+            pending: Mutex::new(None),
+            token,
+            app: app.clone(),
+        })
+    }
+
+    pub fn list(&self) -> Vec<Download> {
+        let m = self.map.lock().unwrap();
+        let mut v: Vec<Download> = m.values().map(|e| e.dl.clone()).collect();
+        v.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        v
+    }
+
+    pub fn get(&self, id: &str) -> Option<Download> {
+        self.map.lock().unwrap().get(id).map(|e| e.dl.clone())
+    }
+
+    pub fn persist(&self) {
+        let list = self.list();
+        if let Ok(bytes) = serde_json::to_vec_pretty(&list) {
+            let tmp = self.data_dir.join("downloads.json.tmp");
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, self.data_dir.join("downloads.json"));
+            }
+        }
+    }
+
+    pub fn save_settings(&self, s: Settings) {
+        if let Ok(bytes) = serde_json::to_vec_pretty(&s) {
+            let _ = std::fs::write(self.data_dir.join("settings.json"), bytes);
+        }
+        *self.settings.lock().unwrap() = s;
+    }
+
+    pub fn emit_list(&self) {
+        let _ = self.app.emit("downloads", self.list());
+    }
+
+    fn unique_name(&self, dir: &str, name: &str) -> String {
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 => (&name[..i], &name[i..]),
+            _ => (name, ""),
+        };
+        let m = self.map.lock().unwrap();
+        let mut cand = name.to_string();
+        let mut n = 1;
+        loop {
+            let taken = Path::new(dir).join(&cand).exists()
+                || m.values()
+                    .any(|e| e.dl.dir == dir && e.dl.filename == cand);
+            if !taken {
+                return cand;
+            }
+            cand = format!("{} ({}){}", stem, n, ext);
+            n += 1;
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn add(
+        &self,
+        url: String,
+        filename: String,
+        dir: String,
+        category: String,
+        info: &ProbeInfo,
+        referer: Option<String>,
+        cookies: Option<String>,
+    ) -> String {
+        let mut name = sanitize(&filename);
+        if name.is_empty() {
+            name = info.filename.clone();
+        }
+        let name = self.unique_name(&dir, &name);
+        let id = uuid::Uuid::new_v4().to_string();
+        let conns = self.settings.lock().unwrap().connections;
+        let dl = Download {
+            id: id.clone(),
+            url,
+            filename: name,
+            dir,
+            category,
+            size: info.size,
+            downloaded: 0,
+            status: "queued".into(),
+            resumable: info.resumable,
+            segments: make_segments(info.size, info.resumable, conns),
+            referer,
+            cookies,
+            created_at: now(),
+            finished_at: None,
+            error: None,
+            speed: 0.0,
+        };
+        self.map.lock().unwrap().insert(
+            id.clone(),
+            Entry {
+                dl,
+                ctrl: Arc::new(AtomicU8::new(PAUSE)),
+                last: 0,
+            },
+        );
+        self.persist();
+        self.emit_list();
+        id
+    }
+
+    pub fn pause(&self, id: &str) {
+        {
+            let mut m = self.map.lock().unwrap();
+            if let Some(e) = m.get_mut(id) {
+                if e.dl.status == "running" {
+                    e.ctrl.store(PAUSE, Ordering::SeqCst);
+                    e.dl.status = "paused".into();
+                    e.dl.speed = 0.0;
+                }
+            }
+        }
+        self.persist();
+        self.emit_list();
+    }
+
+    pub fn pause_all(&self) {
+        {
+            let mut m = self.map.lock().unwrap();
+            for e in m.values_mut() {
+                if e.dl.status == "running" {
+                    e.ctrl.store(PAUSE, Ordering::SeqCst);
+                    e.dl.status = "paused".into();
+                    e.dl.speed = 0.0;
+                }
+            }
+        }
+        self.persist();
+        self.emit_list();
+    }
+
+    pub async fn remove(&self, id: &str, delete_file: bool) {
+        let entry = {
+            let mut m = self.map.lock().unwrap();
+            m.remove(id)
+        };
+        if let Some(e) = entry {
+            e.ctrl.store(CANCEL, Ordering::SeqCst);
+            if delete_file {
+                tokio::time::sleep(Duration::from_millis(600)).await;
+                let _ = tokio::fs::remove_file(Path::new(&e.dl.dir).join(&e.dl.filename)).await;
+            }
+        }
+        self.persist();
+        self.emit_list();
+    }
+
+    fn set_done(&self, id: &str, idx: usize, done: u64, resumable: bool) {
+        let mut m = self.map.lock().unwrap();
+        if let Some(e) = m.get_mut(id) {
+            if let Some(s) = e.dl.segments.get_mut(idx) {
+                if resumable {
+                    let len = s.end - s.start + 1;
+                    let v = done.min(len);
+                    if v > s.done {
+                        s.done = v;
+                    }
+                } else {
+                    s.done = done;
+                }
+            }
+            e.dl.downloaded = e.dl.segments.iter().map(|s| s.done).sum();
+        }
+    }
+}
+
+// ---------- kontrol unduhan ----------
+
+pub fn start(core: &Arc<Core>, id: &str) {
+    let ctrl = Arc::new(AtomicU8::new(RUN));
+    {
+        let mut m = core.map.lock().unwrap();
+        match m.get_mut(id) {
+            Some(e) => {
+                if e.dl.status == "running" || e.dl.status == "done" {
+                    return;
+                }
+                e.ctrl.store(PAUSE, Ordering::SeqCst);
+                e.ctrl = ctrl.clone();
+                e.dl.status = "running".into();
+                e.dl.error = None;
+                e.last = e.dl.downloaded;
+            }
+            None => return,
+        }
+    }
+    core.emit_list();
+    let c = core.clone();
+    let i = id.to_string();
+    tauri::async_runtime::spawn(async move {
+        run_download(c, i, ctrl).await;
+    });
+}
+
+pub fn resume_all(core: &Arc<Core>) {
+    let ids: Vec<String> = {
+        let m = core.map.lock().unwrap();
+        m.values()
+            .filter(|e| matches!(e.dl.status.as_str(), "paused" | "queued" | "error"))
+            .map(|e| e.dl.id.clone())
+            .collect()
+    };
+    for id in ids {
+        start(core, &id);
+    }
+}
+
+fn mark_error(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>, msg: String) {
+    {
+        let mut m = core.map.lock().unwrap();
+        if let Some(e) = m.get_mut(id) {
+            if Arc::ptr_eq(&e.ctrl, ctrl) && e.dl.status == "running" {
+                e.dl.status = "error".into();
+                e.dl.error = Some(msg);
+                e.dl.speed = 0.0;
+            }
+        }
+    }
+    core.persist();
+    core.emit_list();
+}
+
+fn mark_done(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>) {
+    let ok = {
+        let mut m = core.map.lock().unwrap();
+        match m.get_mut(id) {
+            Some(e) if Arc::ptr_eq(&e.ctrl, ctrl) && e.dl.status == "running" => {
+                if e.dl.size == 0 {
+                    e.dl.size = e.dl.downloaded;
+                }
+                e.dl.downloaded = e.dl.size;
+                e.dl.status = "done".into();
+                e.dl.speed = 0.0;
+                e.dl.finished_at = Some(now());
+                true
+            }
+            _ => false,
+        }
+    };
+    if ok {
+        core.persist();
+        core.emit_list();
+        crate::on_done(&core.app, id);
+    }
+}
+
+async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
+    let snap = match core.get(&id) {
+        Some(d) => d,
+        None => return,
+    };
+    let path = PathBuf::from(&snap.dir).join(&snap.filename);
+
+    if let Err(e) = tokio::fs::create_dir_all(&snap.dir).await {
+        mark_error(&core, &id, &ctrl, format!("Folder tujuan tidak bisa dibuat: {}", e));
+        return;
+    }
+
+    // Berkas hilang tapi progres tercatat, atau server tidak bisa resume: mulai dari nol.
+    let any_done = snap.segments.iter().any(|s| s.done > 0);
+    if !snap.resumable || (any_done && !path.exists()) {
+        let mut m = core.map.lock().unwrap();
+        if let Some(e) = m.get_mut(&id) {
+            for s in e.dl.segments.iter_mut() {
+                s.done = 0;
+            }
+            e.dl.downloaded = 0;
+            e.last = 0;
+        }
+    }
+
+    let prep = async {
+        let f = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .open(&path)
+            .await?;
+        if snap.resumable {
+            if snap.size > 0 {
+                let len = f.metadata().await?.len();
+                if len != snap.size {
+                    f.set_len(snap.size).await?;
+                }
+            }
+        } else {
+            f.set_len(0).await?;
+        }
+        Ok::<(), std::io::Error>(())
+    };
+    if let Err(e) = prep.await {
+        mark_error(&core, &id, &ctrl, format!("Tidak bisa menyiapkan berkas: {}", e));
+        return;
+    }
+
+    let n = {
+        let m = core.map.lock().unwrap();
+        m.get(&id).map(|e| e.dl.segments.len()).unwrap_or(0)
+    };
+    let mut handles = Vec::new();
+    for idx in 0..n {
+        let c = core.clone();
+        let i = id.clone();
+        let t = ctrl.clone();
+        handles.push(tauri::async_runtime::spawn(async move {
+            run_segment(c, i, idx, t).await
+        }));
+    }
+    let mut err: Option<String> = None;
+    for h in handles {
+        match h.await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => {
+                if err.is_none() {
+                    err = Some(e);
+                }
+            }
+            Err(e) => {
+                if err.is_none() {
+                    err = Some(e.to_string());
+                }
+            }
+        }
+    }
+
+    if ctrl.load(Ordering::SeqCst) == CANCEL {
+        return;
+    }
+    if let Some(e) = err {
+        mark_error(&core, &id, &ctrl, e);
+        return;
+    }
+    if ctrl.load(Ordering::SeqCst) != RUN {
+        return; // dijeda
+    }
+    mark_done(&core, &id, &ctrl);
+}
+
+struct SegCtx {
+    url: String,
+    path: PathBuf,
+    start: u64,
+    end: u64,
+    done: u64,
+    resumable: bool,
+    referer: Option<String>,
+    cookies: Option<String>,
+}
+
+fn seg_ctx(core: &Core, id: &str, idx: usize) -> Option<SegCtx> {
+    let m = core.map.lock().unwrap();
+    let e = m.get(id)?;
+    let s = e.dl.segments.get(idx)?;
+    Some(SegCtx {
+        url: e.dl.url.clone(),
+        path: PathBuf::from(&e.dl.dir).join(&e.dl.filename),
+        start: s.start,
+        end: s.end,
+        done: s.done,
+        resumable: e.dl.resumable,
+        referer: e.dl.referer.clone(),
+        cookies: e.dl.cookies.clone(),
+    })
+}
+
+async fn run_segment(
+    core: Arc<Core>,
+    id: String,
+    idx: usize,
+    ctrl: Arc<AtomicU8>,
+) -> Result<(), String> {
+    let mut attempt: u32 = 0;
+    loop {
+        if ctrl.load(Ordering::SeqCst) != RUN {
+            return Ok(());
+        }
+        match segment_once(&core, &id, idx, &ctrl).await {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                attempt += 1;
+                if attempt > 10 {
+                    // hentikan segmen lain; run_download akan menandai error
+                    let _ = ctrl.compare_exchange(RUN, PAUSE, Ordering::SeqCst, Ordering::SeqCst);
+                    return Err(e);
+                }
+                let wait = std::cmp::min(2u64.pow(attempt.min(5)), 30);
+                for _ in 0..(wait * 4) {
+                    if ctrl.load(Ordering::SeqCst) != RUN {
+                        return Ok(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+        }
+    }
+}
+
+async fn segment_once(
+    core: &Arc<Core>,
+    id: &str,
+    idx: usize,
+    ctrl: &Arc<AtomicU8>,
+) -> Result<(), String> {
+    let c = seg_ctx(core, id, idx).ok_or_else(|| "Unduhan tidak ditemukan".to_string())?;
+    let total = c.end.saturating_sub(c.start) + 1;
+    if c.resumable && c.done >= total {
+        return Ok(());
+    }
+    let from = if c.resumable { c.start + c.done } else { 0 };
+
+    let mut req = core
+        .client
+        .get(&c.url)
+        .header("Accept-Encoding", "identity");
+    if c.resumable {
+        req = req.header("Range", format!("bytes={}-{}", from, c.end));
+    }
+    if let Some(r) = &c.referer {
+        req = req.header("Referer", r.as_str());
+    }
+    if let Some(k) = &c.cookies {
+        req = req.header("Cookie", k.as_str());
+    }
+    let mut resp = req
+        .send()
+        .await
+        .map_err(|e| format!("Gagal terhubung: {}", e))?;
+    let st = resp.status().as_u16();
+    if c.resumable && st != 206 {
+        return Err("Server tidak mendukung unduhan bersegmen".into());
+    }
+    if !(200..300).contains(&st) {
+        return Err(format!("Server menjawab HTTP {}", st));
+    }
+
+    let mut file = tokio::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .open(&c.path)
+        .await
+        .map_err(|e| format!("Tidak bisa membuka berkas: {}", e))?;
+    file.seek(SeekFrom::Start(from))
+        .await
+        .map_err(|e| format!("Gagal memposisikan berkas: {}", e))?;
+
+    let mut pos = from;
+    loop {
+        if ctrl.load(Ordering::SeqCst) != RUN {
+            let _ = file.flush().await;
+            return Ok(());
+        }
+        let next = tokio::time::timeout(Duration::from_secs(30), resp.chunk()).await;
+        match next {
+            Err(_) => return Err("Koneksi macet (tidak ada data 30 detik)".into()),
+            Ok(Err(e)) => return Err(format!("Koneksi terputus: {}", e)),
+            Ok(Ok(None)) => break,
+            Ok(Ok(Some(chunk))) => {
+                let mut data: &[u8] = &chunk;
+                if c.resumable {
+                    let remain = c.end + 1 - pos;
+                    if (data.len() as u64) > remain {
+                        data = &data[..remain as usize];
+                    }
+                }
+                if data.is_empty() {
+                    break;
+                }
+                file.write_all(data)
+                    .await
+                    .map_err(|e| format!("Gagal menulis berkas: {}", e))?;
+                pos += data.len() as u64;
+                core.set_done(id, idx, pos - c.start, c.resumable);
+                if c.resumable && pos > c.end {
+                    break;
+                }
+            }
+        }
+    }
+    file.flush()
+        .await
+        .map_err(|e| format!("Gagal menyimpan berkas: {}", e))?;
+
+    if c.resumable {
+        if pos <= c.end {
+            return Err("Koneksi berakhir sebelum unduhan selesai".into());
+        }
+    } else {
+        // server tanpa resume: ukuran akhir = byte yang diterima
+        let mut m = core.map.lock().unwrap();
+        if let Some(e) = m.get_mut(id) {
+            e.dl.size = pos;
+            if let Some(s) = e.dl.segments.get_mut(idx) {
+                s.end = pos.saturating_sub(1);
+                s.done = pos;
+            }
+            e.dl.downloaded = pos;
+        }
+    }
+    Ok(())
+}
+
+/// Hitung kecepatan, kirim event ke UI, dan simpan status secara berkala.
+pub fn spawn_ticker(core: Arc<Core>) {
+    tauri::async_runtime::spawn(async move {
+        let mut n: u64 = 0;
+        loop {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            n += 1;
+            {
+                let mut m = core.map.lock().unwrap();
+                for e in m.values_mut() {
+                    if e.dl.status == "running" {
+                        let d = e.dl.downloaded.saturating_sub(e.last);
+                        let inst = d as f64 * 2.0;
+                        e.dl.speed = if e.dl.speed == 0.0 {
+                            inst
+                        } else {
+                            e.dl.speed * 0.6 + inst * 0.4
+                        };
+                        e.last = e.dl.downloaded;
+                    } else {
+                        e.dl.speed = 0.0;
+                    }
+                }
+            }
+            core.emit_list();
+            if n % 4 == 0 {
+                core.persist();
+            }
+        }
+    });
+}

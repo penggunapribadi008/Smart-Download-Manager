@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="id"><head><meta charset="utf-8"><title>Opsi — Smart Download Manager</title>
+<style>
+body{font:14px system-ui,sans-serif;max-width:520px;margin:32px auto;color:#182338;padding:0 16px}
+h1{font-size:20px}
+label{display:block;margin:16px 0 6px;font-weight:600}
+input[type=text],input[type=number]{width:100%;padding:9px 10px;border:1px solid #cbd2dc;border-radius:6px;font:inherit;box-sizing:border-box}
+button{margin-top:18px;padding:9px 18px;border:0;border-radius:6px;background:#246bfd;color:#fff;font:inherit;cursor:pointer}
+p{color:#5f6d7d;font-size:13px;line-height:1.6}
+#msg{margin-left:12px;color:#12a150}
+</style></head>
+<body>
+<h1>Smart Download Manager</h1>
+<p>Buka aplikasi, pilih <b>Pengaturan</b>, lalu salin <b>Token pairing</b> ke kolom di bawah.</p>
+<label for="port">Port server lokal</label>
+<input id="port" type="number" min="1024" max="65535">
+<label for="token">Token pairing</label>
+<input id="token" type="text" autocomplete="off" spellcheck="false">
+<button id="save">Simpan</button><span id="msg"></span>
+<script src="options.js"></script>
+</body></html>

@@ -1,0 +1,59 @@
+// Mengalihkan unduhan browser ke Smart Download Manager lewat server lokal (127.0.0.1).
+const DEFAULTS = { port: 38597, token: '', intercept: true };
+const cfg = () => chrome.storage.local.get(DEFAULTS);
+
+async function cookieHeader(url) {
+  try {
+    const list = await chrome.cookies.getAll({ url });
+    return list.map((c) => c.name + '=' + c.value).join('; ');
+  } catch (e) {
+    return '';
+  }
+}
+
+async function send(payload) {
+  const c = await cfg();
+  const res = await fetch(`http://127.0.0.1:${c.port}/download`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-SDM-Token': c.token },
+    body: JSON.stringify(payload)
+  });
+  return res.ok;
+}
+
+chrome.downloads.onCreated.addListener(async (item) => {
+  const c = await cfg();
+  if (!c.intercept || !c.token) return;
+  const url = item.finalUrl || item.url;
+  if (!/^https?:/i.test(url)) return;
+  try {
+    const ok = await send({
+      url,
+      referer: item.referrer || null,
+      cookies: await cookieHeader(url)
+    });
+    if (ok) {
+      chrome.downloads.cancel(item.id, () => chrome.downloads.erase({ id: item.id }));
+    }
+  } catch (e) {
+    // Aplikasi tidak berjalan: biarkan browser mengunduh seperti biasa.
+  }
+});
+
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.contextMenus.create({
+    id: 'sdm-link',
+    title: 'Unduh dengan Smart Download Manager',
+    contexts: ['link', 'video', 'audio']
+  });
+});
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const url = info.linkUrl || info.srcUrl;
+  if (!url) return;
+  try {
+    await send({ url, referer: tab && tab.url ? tab.url : null, cookies: await cookieHeader(url) });
+  } catch (e) {
+    console.warn('Smart Download Manager tidak berjalan atau token salah.', e);
+  }
+});

@@ -1,0 +1,382 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod engine;
+mod server;
+
+use engine::{Core, Download, NewReq, ProbeInfo, Settings};
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+// ---------- jendela ----------
+
+fn open_window(app: &AppHandle, label: &str, title: &str, w: f64, h: f64) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window(label) {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    WebviewWindowBuilder::new(app, label, WebviewUrl::App("dialog.html".into()))
+        .title(title)
+        .inner_size(w, h)
+        .resizable(false)
+        .decorations(false)
+        .center()
+        .focused(true)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn open_new_window(app: &AppHandle) {
+    let existed = app.get_webview_window("new").is_some();
+    let _ = open_window(app, "new", "Unduhan baru", 560.0, 320.0);
+    if existed {
+        let _ = app.emit("new-request", ());
+    }
+}
+
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
+    }
+}
+
+/// Dipanggil engine saat unduhan selesai.
+pub fn on_done(app: &AppHandle, id: &str) {
+    let show = app
+        .state::<Arc<Core>>()
+        .settings
+        .lock()
+        .unwrap()
+        .show_done_window;
+    // Jika jendela progres masih ada, jendela itu yang menangani tampilan selesai.
+    if app
+        .get_webview_window(&format!("progress-{}", id))
+        .is_none()
+        && show
+    {
+        let _ = open_window(app, &format!("done-{}", id), "Unduhan selesai", 520.0, 190.0);
+    }
+    let _ = app.emit("download-done", id.to_string());
+}
+
+fn quit(app: &AppHandle) {
+    if let Some(core) = app.try_state::<Arc<Core>>() {
+        core.pause_all();
+    }
+    app.exit(0);
+}
+
+// ---------- buka berkas / folder ----------
+
+fn open_path(path: &PathBuf, reveal: bool) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        if reveal {
+            let _ = Command::new("explorer")
+                .raw_arg(format!("/select,\"{}\"", path.display()))
+                .spawn();
+        } else {
+            let _ = Command::new("explorer").arg(path).spawn();
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use std::process::Command;
+        if reveal {
+            let _ = Command::new("open").arg("-R").arg(path).spawn();
+        } else {
+            let _ = Command::new("open").arg(path).spawn();
+        }
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        use std::process::Command;
+        let target = if reveal {
+            path.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| path.clone())
+        } else {
+            path.clone()
+        };
+        let _ = Command::new("xdg-open").arg(target).spawn();
+    }
+}
+
+// ---------- command: unduhan ----------
+
+#[tauri::command]
+fn list_downloads(core: State<'_, Arc<Core>>) -> Vec<Download> {
+    core.list()
+}
+
+#[tauri::command]
+fn get_download(core: State<'_, Arc<Core>>, id: String) -> Option<Download> {
+    core.get(&id)
+}
+
+#[tauri::command]
+async fn probe_url(
+    core: State<'_, Arc<Core>>,
+    url: String,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<ProbeInfo, String> {
+    let core = core.inner().clone();
+    engine::probe(&core.client, &url, referer.as_deref(), cookies.as_deref()).await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn add_download(
+    app: AppHandle,
+    core: State<'_, Arc<Core>>,
+    url: String,
+    filename: String,
+    dir: String,
+    category: String,
+    start: bool,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<String, String> {
+    let core = core.inner().clone();
+    let info = engine::probe(&core.client, &url, referer.as_deref(), cookies.as_deref()).await?;
+    let id = core.add(url, filename, dir, category, &info, referer, cookies);
+    if start {
+        engine::start(&core, &id);
+        let _ = open_window(&app, &format!("progress-{}", id), "Mengunduh file", 560.0, 256.0);
+    }
+    Ok(id)
+}
+
+#[tauri::command]
+fn pause_download(core: State<'_, Arc<Core>>, id: String) {
+    core.pause(&id);
+}
+
+#[tauri::command]
+fn resume_download(core: State<'_, Arc<Core>>, id: String) {
+    engine::start(core.inner(), &id);
+}
+
+#[tauri::command]
+async fn remove_download(
+    core: State<'_, Arc<Core>>,
+    id: String,
+    delete_file: bool,
+) -> Result<(), String> {
+    let core = core.inner().clone();
+    core.remove(&id, delete_file).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn open_file(core: State<'_, Arc<Core>>, id: String) {
+    if let Some(d) = core.get(&id) {
+        open_path(&PathBuf::from(&d.dir).join(&d.filename), false);
+    }
+}
+
+#[tauri::command]
+fn open_folder(core: State<'_, Arc<Core>>, id: String) {
+    if let Some(d) = core.get(&id) {
+        open_path(&PathBuf::from(&d.dir).join(&d.filename), true);
+    }
+}
+
+#[tauri::command]
+fn default_dir_for(category: String) -> String {
+    engine::default_dir(&category)
+}
+
+#[tauri::command]
+fn category_for(filename: String) -> String {
+    engine::category_of(&filename).to_string()
+}
+
+// ---------- command: jendela ----------
+
+#[tauri::command]
+async fn open_new_dialog(app: AppHandle, core: State<'_, Arc<Core>>, url: Option<String>) -> Result<(), String> {
+    if let Some(u) = url {
+        *core.pending.lock().unwrap() = Some(NewReq {
+            url: u,
+            ..Default::default()
+        });
+    }
+    open_new_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+fn take_pending_new(core: State<'_, Arc<Core>>) -> Option<NewReq> {
+    core.pending.lock().unwrap().take()
+}
+
+#[tauri::command]
+async fn open_progress(app: AppHandle, id: String) -> Result<(), String> {
+    open_window(&app, &format!("progress-{}", id), "Mengunduh file", 560.0, 256.0)
+}
+
+#[tauri::command]
+async fn open_done(app: AppHandle, id: String) -> Result<(), String> {
+    open_window(&app, &format!("done-{}", id), "Unduhan selesai", 520.0, 190.0)
+}
+
+#[tauri::command]
+async fn open_settings(app: AppHandle) -> Result<(), String> {
+    open_window(&app, "settings", "Pengaturan", 560.0, 430.0)
+}
+
+#[tauri::command]
+fn win_minimize(window: tauri::WebviewWindow) {
+    let _ = window.minimize();
+}
+
+#[tauri::command]
+fn win_hide(window: tauri::WebviewWindow) {
+    let _ = window.hide();
+}
+
+#[tauri::command]
+fn win_close(window: tauri::WebviewWindow) {
+    let _ = window.close();
+}
+
+#[tauri::command]
+fn win_toggle_max(window: tauri::WebviewWindow) {
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    } else {
+        let _ = window.maximize();
+    }
+}
+
+// ---------- command: pengaturan ----------
+
+#[tauri::command]
+fn get_settings(core: State<'_, Arc<Core>>) -> Settings {
+    core.settings.lock().unwrap().clone()
+}
+
+#[tauri::command]
+fn save_settings(core: State<'_, Arc<Core>>, settings: Settings) {
+    let mut s = settings;
+    s.connections = s.connections.clamp(1, 32);
+    core.save_settings(s);
+}
+
+#[tauri::command]
+fn get_token(core: State<'_, Arc<Core>>) -> String {
+    core.token.clone()
+}
+
+// ---------- tray ----------
+
+fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
+    let open = MenuItem::with_id(app, "open", "Buka Smart Download Manager", true, None::<&str>)?;
+    let pause_all = MenuItem::with_id(app, "pause_all", "Jeda semua", true, None::<&str>)?;
+    let resume_all = MenuItem::with_id(app, "resume_all", "Lanjutkan semua", true, None::<&str>)?;
+    let quit_i = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&open, &pause_all, &resume_all, &quit_i])?;
+
+    let mut builder = TrayIconBuilder::with_id("main")
+        .tooltip("Smart Download Manager")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "open" => show_main(app),
+            "pause_all" => {
+                if let Some(c) = app.try_state::<Arc<Core>>() {
+                    c.pause_all();
+                }
+            }
+            "resume_all" => {
+                if let Some(c) = app.try_state::<Arc<Core>>() {
+                    engine::resume_all(c.inner());
+                }
+            }
+            "quit" => quit(app),
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                show_main(tray.app_handle());
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        builder = builder.icon(icon.clone());
+    }
+    builder.build(app)?;
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let core = Core::new(&handle);
+            app.manage(core.clone());
+            engine::spawn_ticker(core.clone());
+            server::start(core, handle.clone());
+            setup_tray(&handle)?;
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                if window.label() == "main" {
+                    let to_tray = window
+                        .app_handle()
+                        .state::<Arc<Core>>()
+                        .settings
+                        .lock()
+                        .unwrap()
+                        .close_to_tray;
+                    if to_tray {
+                        api.prevent_close();
+                        let _ = window.hide();
+                    } else {
+                        quit(window.app_handle());
+                    }
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_downloads,
+            get_download,
+            probe_url,
+            add_download,
+            pause_download,
+            resume_download,
+            remove_download,
+            open_file,
+            open_folder,
+            default_dir_for,
+            category_for,
+            open_new_dialog,
+            take_pending_new,
+            open_progress,
+            open_done,
+            open_settings,
+            win_minimize,
+            win_hide,
+            win_close,
+            win_toggle_max,
+            get_settings,
+            save_settings,
+            get_token
+        ])
+        .run(tauri::generate_context!())
+        .expect("gagal menjalankan Smart Download Manager");
+}

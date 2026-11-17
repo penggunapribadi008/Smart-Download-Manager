@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Smart Download Manager",
+  "version": "0.1.0",
+  "description": "Alihkan unduhan browser ke aplikasi Smart Download Manager.",
+  "icons": { "16": "icon16.png", "48": "icon48.png", "128": "icon128.png" },
+  "action": { "default_title": "Smart Download Manager", "default_popup": "popup.html" },
+  "options_page": "options.html",
+  "background": { "service_worker": "background.js" },
+  "permissions": ["downloads", "contextMenus", "storage", "cookies"],
+  "host_permissions": ["<all_urls>"]
+}

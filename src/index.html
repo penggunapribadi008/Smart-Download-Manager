@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Download Manager</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <div class="bar" data-tauri-drag-region>
+    <img class="logo" src="icon.png" alt="">
+    <span class="brand">Smart Download Manager</span>
+    <span class="sp"></span>
+    <div class="wc">
+      <button id="th" title="Ganti tema"></button>
+      <button id="wmin" title="Minimize"></button>
+      <button id="wmax" title="Maksimalkan"></button>
+      <button id="wx" class="x" title="Tutup ke tray"></button>
+    </div>
+  </div>
+  <div class="tb">
+    <button class="btn pri" id="add"><span data-i="plus"></span>Tambah URL</button>
+    <button class="btn" id="pa"><span data-i="pause"></span>Jeda</button>
+    <button class="btn" id="re"><span data-i="play"></span>Lanjutkan</button>
+    <button class="btn" id="de"><span data-i="trash"></span>Hapus</button>
+    <span class="vs"></span>
+    <button class="btn" id="set"><span data-i="settings"></span>Pengaturan</button>
+    <span class="sp"></span>
+    <label class="search"><span data-i="search"></span><input id="q" placeholder="Cari nama file atau URL..."></label>
+  </div>
+  <div class="main">
+    <aside class="side" id="side"></aside>
+    <section class="list">
+      <div class="hd"><h1 id="ttl">Semua unduhan</h1><span class="chip" id="cnt"></span></div>
+      <div class="desc">Semua file Anda, dalam satu tempat.</div>
+      <div class="tabs" id="tabs"></div>
+      <div class="tbl" id="tbl"></div>
+    </section>
+  </div>
+  <div class="foot">
+    <span data-i="download" style="color:var(--acc)"></span><b id="sp">0,0 MB/s</b><span>Total kecepatan</span>
+    <span id="act" style="margin-left:60px"></span>
+    <span class="sp"></span>
+    <span id="port"></span>
+  </div>
+</div>
+<script src="common.js"></script>
+<script src="main.js"></script>
+</body>
+</html>
