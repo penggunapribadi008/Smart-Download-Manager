@@ -10,7 +10,7 @@ Dibangun dengan **Tauri 2 (Rust)** untuk engine dan **HTML/CSS/JS** untuk tampil
 3. Tunggu sekitar 8–15 menit (build pertama paling lama).
 4. Buka run yang selesai → bagian **Artifacts** → unduh **SmartDownloadManager-windows** → jalankan installer `.exe`.
 
-Untuk rilis resmi: buat tag `v0.1.0` dan push. Installer otomatis terlampir di halaman **Releases**.
+Untuk merilis: buat tag `v0.1.0` dan push. Installer otomatis terlampir di halaman **Releases** dan ditandai sebagai **Pre-release**.
 
 > Kode ini ditulis tanpa bisa dikompilasi di lingkungan penulisnya. Jika build gagal, salin pesan error
 > dari log Actions (bagian merah) ke Claude; biasanya perbaikannya satu atau dua baris.
