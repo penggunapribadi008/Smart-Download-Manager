@@ -1,6 +1,21 @@
 // Mengalihkan unduhan browser ke Smart Download Manager lewat server lokal (127.0.0.1).
 const DEFAULTS = { port: 38597, token: '', intercept: true };
-const cfg = () => chrome.storage.local.get(DEFAULTS);
+// Jika token belum ada, baca config.json yang ditulis aplikasi ke folder ekstensi (pairing otomatis).
+async function cfg() {
+  let c = await chrome.storage.local.get(DEFAULTS);
+  if (!c.token) {
+    try {
+      const j = await (await fetch(chrome.runtime.getURL('config.json'))).json();
+      if (j && j.token) {
+        c = { ...c, port: j.port || c.port, token: j.token };
+        await chrome.storage.local.set({ port: c.port, token: c.token });
+      }
+    } catch (e) {
+      // tidak ada config.json (ekstensi dipasang manual)
+    }
+  }
+  return c;
+}
 
 async function cookieHeader(url) {
   try {
@@ -40,7 +55,9 @@ chrome.downloads.onCreated.addListener(async (item) => {
   }
 });
 
+chrome.runtime.onStartup.addListener(() => cfg());
 chrome.runtime.onInstalled.addListener(() => {
+  cfg();
   chrome.contextMenus.create({
     id: 'sdm-link',
     title: 'Unduh dengan Smart Download Manager',

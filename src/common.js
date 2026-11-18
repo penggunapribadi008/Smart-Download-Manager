@@ -41,15 +41,20 @@ const BASE_CATS = [
   ['music', 'Music', 'music'],
   ['document', 'Document', 'file']
 ];
-const customCats = () => { try { return JSON.parse(localStorage.getItem('sdm-cats') || '[]'); } catch { return []; } };
-const getCats = () => BASE_CATS.concat(customCats().map((n) => ['c:' + n, n, 'folder']));
-function addCustomCat(name) {
+const customCats = () => {
+  try {
+    return JSON.parse(localStorage.getItem('sdm-cats') || '[]').map((x) => (typeof x === 'string' ? { n: x, d: '' } : x));
+  } catch { return []; }
+};
+const getCats = () => BASE_CATS.concat(customCats().map((c) => ['c:' + c.n, c.n, 'folder']));
+const catDir = (k) => { const c = customCats().find((x) => 'c:' + x.n === k); return c ? c.d || '' : ''; };
+function addCustomCat(name, dir) {
   name = name.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 24);
   if (!name) return null;
   const all = getCats();
   const hit = all.find((c) => c[1].toLowerCase() === name.toLowerCase());
   if (hit) return hit[0];
-  localStorage.setItem('sdm-cats', JSON.stringify(customCats().concat(name)));
+  localStorage.setItem('sdm-cats', JSON.stringify(customCats().concat({ n: name, d: dir || '' })));
   return 'c:' + name;
 }
 const findCat = (k) => getCats().find((c) => c[0] === k) || (k && k.startsWith('c:') ? [k, k.slice(2), 'folder'] : BASE_CATS[4]);
@@ -71,7 +76,7 @@ const APPS = {
 };
 const GENERIC_HOST = /(github|gitlab|sourceforge|mediafire|mega\.|google|dropbox|pixeldrain|1fichier|amazonaws|cloudfront|fastly|akamai|azureedge|onedrive|sharepoint|archive\.org|fosshub|softpedia|filehippo|cnet|gofile|wetransfer|transfer\.sh|cdn|download|files?\.|dl\.)/i;
 function appIconUrl(d) {
-  if (!d || d.category !== 'program') return null;
+  if (!d || !/\.(exe|msi|msix|apk|dmg|pkg|deb|rpm|appimage)$/i.test(d.filename || '')) return null;
   const tokens = d.filename.replace(/\.[^.]+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9+]+/).filter(Boolean);
   let dom = null;
   for (const k of Object.keys(APPS)) {

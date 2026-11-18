@@ -69,6 +69,7 @@ Data pengguna (daftar unduhan, pengaturan, token) disimpan di folder data aplika
 | Video grabber HLS/DASH | Belum |
 | Unduh massal, proxy, checksum | Belum |
 | Ekstensi Firefox | Belum |
-| Pemilih folder (tombol folder) | Belum, ketik path manual |
+| Pemilih folder (tombol folder), kategori buatan sendiri dengan folder pilihan | Ada |
+| Batas kecepatan global + folder sementara | Ada |
 
 Detail rencana ada di dokumen PRD dan Handoff.

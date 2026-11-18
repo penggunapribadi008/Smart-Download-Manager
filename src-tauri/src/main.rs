@@ -275,7 +275,97 @@ async fn open_done(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
-    open_window(&app, "settings", "Pengaturan", 560.0, 430.0)
+    open_window(&app, "settings", "Pengaturan", 580.0, 640.0)
+}
+
+#[tauri::command]
+fn win_resize(window: tauri::WebviewWindow, w: f64, h: f64) {
+    let _ = window.set_size(tauri::Size::Logical(tauri::LogicalSize { width: w, height: h }));
+}
+
+/// Pemilih folder bawaan Windows (lewat PowerShell). Mengembalikan None jika dibatalkan.
+#[cfg(target_os = "windows")]
+fn pick_folder_win(title: Option<String>, start: Option<String>) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    let script = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8; Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.Application]::EnableVisualStyles(); $o=New-Object System.Windows.Forms.Form; $o.TopMost=$true; $o.ShowInTaskbar=$false; $o.Opacity=0; $o.StartPosition='CenterScreen'; $o.Show(); $f=New-Object System.Windows.Forms.FolderBrowserDialog; $f.Description=$env:SDM_PICK_TITLE; $f.ShowNewFolderButton=$true; if($env:SDM_PICK_START -and (Test-Path $env:SDM_PICK_START)){$f.SelectedPath=$env:SDM_PICK_START}; if($f.ShowDialog($o) -eq 'OK'){Write-Output $f.SelectedPath}; $o.Close()";
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .env("SDM_PICK_TITLE", title.unwrap_or_default())
+        .env("SDM_PICK_START", start.unwrap_or_default())
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let txt = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if txt.is_empty() {
+        None
+    } else {
+        Some(txt)
+    }
+}
+
+#[tauri::command]
+async fn pick_folder(title: Option<String>, start: Option<String>) -> Result<Option<String>, String> {
+    #[cfg(target_os = "windows")]
+    {
+        let r = tauri::async_runtime::spawn_blocking(move || pick_folder_win(title, start))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(r)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (title, start);
+        Ok(None)
+    }
+}
+
+// ---------- ekstensi browser ----------
+
+fn ext_files() -> Vec<(&'static str, &'static [u8])> {
+    vec![
+        ("manifest.json", &include_bytes!("../../extensions/chromium/manifest.json")[..]),
+        ("background.js", &include_bytes!("../../extensions/chromium/background.js")[..]),
+        ("popup.html", &include_bytes!("../../extensions/chromium/popup.html")[..]),
+        ("popup.js", &include_bytes!("../../extensions/chromium/popup.js")[..]),
+        ("options.html", &include_bytes!("../../extensions/chromium/options.html")[..]),
+        ("options.js", &include_bytes!("../../extensions/chromium/options.js")[..]),
+        ("icon16.png", &include_bytes!("../../extensions/chromium/icon16.png")[..]),
+        ("icon48.png", &include_bytes!("../../extensions/chromium/icon48.png")[..]),
+        ("icon128.png", &include_bytes!("../../extensions/chromium/icon128.png")[..]),
+    ]
+}
+
+/// Siapkan folder ekstensi (lengkap dengan token terisi otomatis) dan buka halaman ekstensi browser.
+#[tauri::command]
+fn install_extension(core: State<'_, Arc<Core>>, browser: String) -> Result<String, String> {
+    let dir = core.data_dir.join("extension");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (name, bytes) in ext_files() {
+        std::fs::write(dir.join(name), bytes).map_err(|e| format!("Gagal menulis {}: {}", name, e))?;
+    }
+    let port = core.settings.lock().unwrap().port;
+    let cfg = format!("{{\"port\":{},\"token\":\"{}\"}}", port, core.token);
+    std::fs::write(dir.join("config.json"), cfg).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        let (exe, url) = match browser.as_str() {
+            "edge" => ("msedge", "edge://extensions"),
+            "brave" => ("brave", "brave://extensions"),
+            _ => ("chrome", "chrome://extensions"),
+        };
+        let _ = Command::new("cmd")
+            .args(["/C", "start", "", exe, url])
+            .creation_flags(0x0800_0000)
+            .spawn();
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = &browser;
+    }
+    Ok(dir.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -310,10 +400,13 @@ fn get_settings(core: State<'_, Arc<Core>>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(core: State<'_, Arc<Core>>, settings: Settings) {
+fn save_settings(app: AppHandle, core: State<'_, Arc<Core>>, settings: Settings) {
     let mut s = settings;
     s.connections = s.connections.clamp(1, 32);
+    s.speed_kbps = s.speed_kbps.clamp(1, 10_000_000);
+    s.temp_dir = s.temp_dir.trim().to_string();
     core.save_settings(s);
+    let _ = app.emit("settings-changed", ());
 }
 
 #[tauri::command]
@@ -415,6 +508,9 @@ fn main() {
             open_done,
             open_settings,
             win_minimize,
+            win_resize,
+            pick_folder,
+            install_extension,
             win_hide,
             win_close,
             win_toggle_max,

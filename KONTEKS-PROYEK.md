@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.1.1 (pra-release 0.1.0 sudah terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.1.2 (pra-release 0.1.0 dan 0.1.1 sudah terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -22,6 +22,15 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   3. Tombol minimize/maksimalkan/tutup (dan tema) sebelumnya tidak bisa diklik karena `pointer-events:none` ikut turun dari `.bar` ke `.wc`; sudah diperbaiki di style.css.
   4. Ikon app: dialog Unduhan baru/progres menebak ikon dari nama file atau situs sumber (favicon, mis. Discord); setelah selesai, file .exe/.msi menampilkan ikon aslinya lewat perintah baru `file_icon` (PowerShell, hanya Windows).
 
+- 2026-11-18 (v0.1.2): perbaikan dari uji coba v0.1.1:
+  1. Ikon app di dialog progres sekarang dikenali dari ekstensi file (.exe/.msi dst), bukan dari kategori, jadi tetap muncul walau kategorinya buatan sendiri.
+  2. Bug baris terpilih jadi sempit: class CSS `.sel` (dropdown) bentrok dengan `.row.sel`; dropdown diganti nama `.dd`.
+  3. Dropdown kategori tidak terpotong: jendela Unduhan baru diperbesar sementara saat daftar dibuka (perintah `win_resize`), lalu kembali ke 320px.
+  4. Kategori buatan sendiri: pengguna memilih folder lewat pemilih folder Windows (perintah `pick_folder`, PowerShell). Tombol folder di "Simpan ke" juga memakainya.
+  5. Pengaturan ditulis ulang: batas kecepatan global (toggle + nilai KB/s atau MB/s), folder sementara (file ditulis ke `<id>.part` lalu dipindah saat selesai), koneksi, tray, ekstensi.
+  6. Pasang ekstensi: tombol Chrome/Edge/Brave di Pengaturan menulis ekstensi ke `%APPDATA%\com.rama.smartdownloadmanager\extension` (token otomatis lewat config.json), menyalin path ke clipboard, dan membuka halaman ekstensi browser. Instal 1 klik sungguhan hanya mungkin lewat Chrome Web Store / Edge Add-ons (belum dibuat).
+  7. Dialog progres: setelah selesai berubah jadi tampilan "Unduhan selesai" di jendela yang sama (tidak lagi tertulis "Mengunduh file").
+
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)
 
@@ -29,6 +38,9 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 1. Commit & push perubahan ke GitHub.
 2. `git tag v0.1.0` lalu `git push origin v0.1.0`.
 3. Tunggu Actions selesai; installer muncul di Releases dengan label Pre-release.
+
+## Ide berikutnya
+- Antrian sungguhan (unduhan bersamaan maksimum), percobaan ulang yang bisa diatur, publikasi ekstensi ke Chrome Web Store / Edge Add-ons.
 
 ## Catatan
 - Kode belum pernah dikompilasi oleh penulisnya; jika build gagal, kirim log error ke Claude.

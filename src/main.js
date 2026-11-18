@@ -98,11 +98,12 @@ function drawFoot() {
   const run = items.filter((i) => i.status === 'running');
   $('#sp').textContent = fmtSpeed(run.reduce((a, i) => a + i.speed, 0));
   $('#act').textContent = run.length + ' unduhan aktif';
-  $('#port').textContent = 'Ekstensi browser: port ' + settings.port;
+  const lim = settings.speed_limit ? 'Batas kecepatan: ' + (settings.speed_kbps >= 1024 ? nf(settings.speed_kbps / 1024, settings.speed_kbps % 1024 ? 1 : 0) + ' MB/s' : settings.speed_kbps + ' KB/s') + '   ·   ' : '';
+  $('#port').textContent = lim + 'Ekstensi browser: port ' + settings.port;
 }
 
 function draw(force) {
-  const key = JSON.stringify([items, [...sel], lib, kind, q]);
+  const key = JSON.stringify([items, [...sel], lib, kind, q, getCats(), settings.speed_limit, settings.speed_kbps]);
   if (!force && key === lastKey) return;
   lastKey = key;
   const scroll = $('#tbl').scrollTop;
@@ -203,6 +204,9 @@ addEventListener('keydown', (e) => {
   if (e.key === 'Delete' && document.activeElement.tagName !== 'INPUT') removeMany(targets().map((i) => i.id));
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); $('#add').click(); }
 });
+
+addEventListener('storage', () => draw());
+listen('settings-changed', async () => { try { settings = await invoke('get_settings'); } catch {} draw(true); });
 
 // ---- data dari backend ----
 listen('downloads', (e) => {

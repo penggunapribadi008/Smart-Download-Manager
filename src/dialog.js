@@ -23,7 +23,7 @@ async function initNew() {
     <span class="lbl" style="top:84px">Nama file</span>
     <div class="field" style="top:77px;width:330px"><input id="fn" spellcheck="false"></div>
     <span class="lbl" style="top:122px">Simpan ke</span>
-    <div class="field" style="top:115px;width:330px"><input id="dir" spellcheck="false"><span style="color:var(--dmute);display:grid">${ic('folder')}</span></div>
+    <div class="field" style="top:115px;width:330px"><input id="dir" spellcheck="false"><button id="pick" type="button" title="Pilih folder" style="border:0;background:none;color:var(--dmute);display:grid;padding:0;cursor:pointer">${ic('folder')}</button></div>
     <div class="pv"><div class="big" id="pvi"></div><b id="pve">—</b><span id="pvs">—</span></div>
     <span class="lbl" style="top:164px;color:var(--dmute);font-size:11px">Kategori</span>
     <div class="cats" id="cats" style="top:156px"></div>
@@ -44,7 +44,7 @@ async function initNew() {
   const catsBox = $('#cats');
   function drawCats() {
     const cur = findCat(category);
-    catsBox.innerHTML = `<div class="sel" id="sel">
+    catsBox.innerHTML = `<div class="dd" id="dd">
         <button class="selb" id="selb" type="button">${ic(cur[2])}<span>${esc(cur[1])}</span><span class="cv">${ic('chev')}</span></button>
         <div class="opts">${getCats().map(([k, l, i]) => `<button class="opt ${k === category ? 'on' : ''}" type="button" data-k="${esc(k)}">${ic(i)}<span>${esc(l)}</span></button>`).join('')}</div>
       </div>
@@ -55,33 +55,45 @@ async function initNew() {
     const d = { filename: $('#fn').value, url: $('#u').value, category };
     $('#pvi').innerHTML = iconHtml(d);
   }
-  const closeSel = () => { const s = $('#sel'); if (s) s.classList.remove('open'); };
+  let curH = 320;
+  function dropState(open) {
+    const dd = $('#dd');
+    if (dd) dd.classList.toggle('open', open);
+    // HTML tidak bisa menggambar di luar jendela, jadi jendela diperbesar sementara agar daftar tidak terpotong
+    const h = open ? Math.max(320, 34 + 187 + Math.min(getCats().length, 8) * 26 + 16) : 320;
+    if (h !== curH) { curH = h; invoke('win_resize', { w: 560, h }); }
+  }
   catsBox.onclick = (e) => {
     e.stopPropagation();
-    if (e.target.closest('#selb')) { $('#sel').classList.toggle('open'); return; }
+    if (e.target.closest('#selb')) { dropState(!$('#dd').classList.contains('open')); return; }
     const o = e.target.closest('.opt');
-    if (o) { setCategory(o.dataset.k); return; }
+    if (o) { dropState(false); setCategory(o.dataset.k); return; }
     if (e.target.closest('#cadd')) {
       catsBox.innerHTML = '<input class="newcat" id="newcat" maxlength="24" placeholder="Nama kategori baru, lalu Enter" spellcheck="false">';
       const inp = $('#newcat');
       inp.focus();
       let done = false;
-      const finish = (save) => {
+      const finish = async (save) => {
         if (done) return;
         done = true;
-        const k = save ? addCustomCat(inp.value) : null;
-        if (k) setCategory(k); else paintCat();
+        const name = inp.value.trim();
+        if (!save || !name) { paintCat(); return; }
+        // pengguna memilih sendiri di mana folder kategori ini disimpan
+        let dir = '';
+        try { dir = (await invoke('pick_folder', { title: 'Pilih folder untuk kategori "' + name + '"', start: null })) || ''; } catch {}
+        const k = addCustomCat(name, dir);
+        if (k) { manualDir = false; setCategory(k); } else paintCat();
       };
       inp.onkeydown = (ev) => { if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); } };
       inp.onblur = () => finish(!!inp.value.trim());
     }
   };
-  addEventListener('click', closeSel);
+  addEventListener('click', () => dropState(false));
   async function setCategory(k, auto) {
     category = k;
     if (!auto) manualCat = true;
     paintCat();
-    if (!manualDir) $('#dir').value = await invoke('default_dir_for', { category: k });
+    if (!manualDir) $('#dir').value = catDir(k) || (await invoke('default_dir_for', { category: k }));
   }
   function paintMeta() {
     const name = $('#fn').value;
@@ -125,6 +137,11 @@ async function initNew() {
   $('#u').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); check(); } };
   $('#fn').oninput = () => { manualName = true; paintMeta(); $('#pvi').innerHTML = iconHtml({ filename: $('#fn').value, url: $('#u').value, category }); ready(); };
   $('#dir').oninput = () => { manualDir = true; ready(); };
+  $('#pick').onclick = async () => {
+    let p = '';
+    try { p = await invoke('pick_folder', { title: 'Pilih folder penyimpanan', start: $('#dir').value || null }); } catch {}
+    if (p) { $('#dir').value = p; manualDir = true; ready(); }
+  };
 
   async function submit(start) {
     $('#go').disabled = true; $('#queue').disabled = true;
@@ -180,7 +197,7 @@ async function initProgress() {
   let d = null, elapsed = 0, lastTs = Date.now(), finished = false;
 
   function render() {
-    if (!d) return;
+    if (!d || finished) return;
     const pct = d.size > 0 ? Math.min(100, (d.downloaded / d.size) * 100) : d.status === 'done' ? 100 : 0;
     $('#ti').innerHTML = iconHtml(d);
     $('#nm').textContent = d.filename;
@@ -220,6 +237,7 @@ async function initProgress() {
     if (d.status === 'done' && !finished) {
       finished = true;
       if (auto.checked) { invoke('open_done', { id: ID }); setTimeout(closeWin, 150); }
+      else { invoke('win_resize', { w: 520, h: 190 }); buildDone(d); }
     }
   }
   listen('downloads', (e) => {
@@ -232,11 +250,8 @@ async function initProgress() {
   render();
 }
 
-/* ================= Unduhan selesai ================= */
-async function initDone() {
+function buildDone(d) {
   document.title = 'Unduhan selesai';
-  const d = await invoke('get_download', { id: ID });
-  if (!d) { closeWin(); return; }
   root.innerHTML = bar('Unduhan selesai') + `
   <div class="dbody">
     <div class="bigtile" style="left:20px;top:21px;width:48px;height:48px;border-radius:12px"><span id="dic" style="display:contents">${iconHtml(d)}</span></div>
@@ -248,12 +263,19 @@ async function initDone() {
     <button class="dbtn pri" id="bo" style="left:400px;top:116px;width:100px">Buka file</button>
   </div>`;
   $('#nm').textContent = d.filename;
-  if (/\.(exe|msi)$/i.test(d.filename)) invoke('file_icon', { id: ID }).then((r) => { if (r) $('#dic').innerHTML = iconHtml(d, r); }).catch(() => {});
+  if (/\.(exe|msi)$/i.test(d.filename)) invoke('file_icon', { id: d.id }).then((r) => { if (r) $('#dic').innerHTML = iconHtml(d, r); }).catch(() => {});
   $('#loc').textContent = d.dir;
   $('#loc').title = d.dir;
   $('#cx').onclick = closeWin;
-  $('#bf').onclick = () => invoke('open_folder', { id: ID });
-  $('#bo').onclick = () => { invoke('open_file', { id: ID }); closeWin(); };
+  $('#bf').onclick = () => invoke('open_folder', { id: d.id });
+  $('#bo').onclick = () => { invoke('open_file', { id: d.id }); closeWin(); };
+}
+
+/* ================= Unduhan selesai ================= */
+async function initDone() {
+  const d = await invoke('get_download', { id: ID });
+  if (!d) { closeWin(); return; }
+  buildDone(d);
 }
 
 /* ================= Pengaturan ================= */
@@ -261,34 +283,83 @@ async function initSettings() {
   document.title = 'Pengaturan';
   const s = await invoke('get_settings');
   const token = await invoke('get_token');
+  const onoff = (id, on) => `<input type="checkbox" class="tg" id="${id}"${on ? ' checked' : ''}>`;
   root.innerHTML = bar('Pengaturan') + `
   <div class="dbody">
-    <div class="setrow" style="top:20px"><label>Jumlah koneksi per unduhan</label><div class="field"><input id="conn" type="number" min="1" max="32"></div></div>
-    <div class="setrow" style="top:64px"><label>Tutup jendela utama ke tray</label><input type="checkbox" id="tray"></div>
-    <div class="setrow" style="top:100px"><label>Tampilkan jendela Unduhan selesai</label><input type="checkbox" id="showdone"></div>
-    <div class="sep" style="top:140px"></div>
-    <div style="position:absolute;left:20px;top:152px;font-weight:600">Ekstensi browser</div>
-    <div class="setrow" style="top:182px"><label>Port server lokal</label><div class="field"><input id="port" type="number" min="1024" max="65535"></div></div>
-    <div class="setrow" style="top:226px"><label>Token pairing</label><div class="field"><input id="tok" readonly></div><button class="dbtn" id="cp" style="position:static;width:64px">Salin</button></div>
-    <div style="position:absolute;left:20px;right:20px;top:268px;font-size:11px;color:var(--dmute);line-height:1.6">Tempel token ini di halaman Opsi ekstensi browser. Perubahan port berlaku setelah aplikasi dibuka ulang.</div>
-    <div class="sep" style="top:330px"></div>
-    <button class="dbtn" id="cancel" style="left:370px;top:344px;width:76px">Batal</button>
-    <button class="dbtn pri" id="save" style="left:452px;top:344px;width:84px">Simpan</button>
+   <div class="sbody">
+    <div class="sh">KECEPATAN</div>
+    <div class="card">
+      <div class="srow"><div class="sl"><b>Batasi kecepatan unduh</b><small>Berlaku untuk semua unduhan sekaligus.</small></div>${onoff('lim', s.speed_limit)}</div>
+      <div class="srow" id="limrow"><div class="sl"><b>Kecepatan maksimum</b></div>
+        <div class="field"><input id="kbps" type="number" min="1" step="1"></div>
+        <select id="unit"><option value="KB">KB/s</option><option value="MB">MB/s</option></select></div>
+    </div>
+    <div class="sh">KONEKSI</div>
+    <div class="card">
+      <div class="srow"><div class="sl"><b>Koneksi per unduhan</b><small>Lebih banyak bisa lebih cepat, tapi sebagian server menolaknya.</small></div><div class="field"><input id="conn" type="number" min="1" max="32"></div></div>
+    </div>
+    <div class="sh">FOLDER</div>
+    <div class="card">
+      <div class="srow"><div class="sl"><b>Folder sementara</b><small>File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Kosong = langsung ke folder tujuan.</small></div></div>
+      <div class="srow"><div class="field w" style="flex:1;width:auto"><input id="tmp" spellcheck="false" placeholder="Belum diatur"></div><button class="mini" id="tmppick" type="button">Pilih…</button><button class="mini" id="tmpclr" type="button">Kosongkan</button></div>
+    </div>
+    <div class="sh">JENDELA</div>
+    <div class="card">
+      <div class="srow"><div class="sl"><b>Tutup jendela utama ke tray</b></div>${onoff('tray', s.close_to_tray)}</div>
+      <div class="srow"><div class="sl"><b>Tampilkan jendela Unduhan selesai</b></div>${onoff('showdone', s.show_done_window)}</div>
+    </div>
+    <div class="sh">EKSTENSI BROWSER</div>
+    <div class="card">
+      <div class="srow"><div class="sl"><b>Pasang ekstensi</b><small>Siapkan ekstensi (token terisi otomatis) dan buka halaman ekstensi browser. Di sana nyalakan Mode pengembang, klik Muat yang belum dikemas, lalu tempel folder yang disalin.</small></div>
+        <div class="brs"><button class="mini" data-b="chrome" type="button">Chrome</button><button class="mini" data-b="edge" type="button">Edge</button><button class="mini" data-b="brave" type="button">Brave</button></div></div>
+      <div class="pathbox" id="extmsg" style="display:none"></div>
+      <div class="srow"><div class="sl"><b>Port server lokal</b><small>Berlaku setelah aplikasi dibuka ulang.</small></div><div class="field"><input id="port" type="number" min="1024" max="65535"></div></div>
+      <div class="srow"><div class="sl"><b>Token pairing</b><small>Hanya perlu untuk pairing manual.</small></div><div class="field w"><input id="tok" readonly></div><button class="mini" id="cp" type="button">Salin</button></div>
+    </div>
+   </div>
+   <div class="sfoot">
+    <button class="dbtn" id="cancel" style="right:104px;top:14px;width:80px">Batal</button>
+    <button class="dbtn pri" id="save" style="right:16px;top:14px;width:84px">Simpan</button>
+   </div>
   </div>`;
   $('#cx').onclick = closeWin;
   $('#cancel').onclick = closeWin;
   $('#conn').value = s.connections;
-  $('#tray').checked = s.close_to_tray;
-  $('#showdone').checked = s.show_done_window;
   $('#port').value = s.port;
   $('#tok').value = token;
+  $('#tmp').value = s.temp_dir || '';
+  const k = s.speed_kbps || 1024;
+  if (k >= 1024 && k % 1024 === 0) { $('#kbps').value = k / 1024; $('#unit').value = 'MB'; } else { $('#kbps').value = k; $('#unit').value = 'KB'; }
+  const syncLim = () => $('#limrow').classList.toggle('off', !$('#lim').checked);
+  $('#lim').onchange = syncLim; syncLim();
+  $('#tmppick').onclick = async () => {
+    let p = '';
+    try { p = await invoke('pick_folder', { title: 'Pilih folder sementara', start: $('#tmp').value || null }); } catch {}
+    if (p) $('#tmp').value = p;
+  };
+  $('#tmpclr').onclick = () => { $('#tmp').value = ''; };
+  document.querySelectorAll('[data-b]').forEach((b) => {
+    b.onclick = async () => {
+      const box = $('#extmsg');
+      box.style.display = 'block';
+      try {
+        const dir = await invoke('install_extension', { browser: b.dataset.b });
+        navigator.clipboard && navigator.clipboard.writeText(dir);
+        box.textContent = 'Folder ekstensi (sudah disalin ke clipboard): ' + dir;
+      } catch (e) { box.textContent = String(e); }
+    };
+  });
   $('#cp').onclick = () => { navigator.clipboard && navigator.clipboard.writeText(token); $('#cp').textContent = 'Tersalin'; setTimeout(() => ($('#cp').textContent = 'Salin'), 1500); };
   $('#save').onclick = async () => {
+    const v = Math.max(1, parseFloat($('#kbps').value) || 1024);
     await invoke('save_settings', { settings: {
       connections: Math.max(1, Math.min(32, parseInt($('#conn').value, 10) || 8)),
       close_to_tray: $('#tray').checked,
       show_done_window: $('#showdone').checked,
-      port: Math.max(1024, Math.min(65535, parseInt($('#port').value, 10) || 38597))
+      port: Math.max(1024, Math.min(65535, parseInt($('#port').value, 10) || 38597)),
+      speed_limit: $('#lim').checked,
+      speed_kbps: Math.round(v * ($('#unit').value === 'MB' ? 1024 : 1)),
+      temp_dir: $('#tmp').value.trim()
     } });
     closeWin();
   };

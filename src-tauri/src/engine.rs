@@ -44,6 +44,9 @@ pub struct Download {
     pub error: Option<String>,
     #[serde(default)]
     pub speed: f64,
+    /// Berkas kerja di folder sementara (jika diatur); dipindah ke folder tujuan saat selesai.
+    #[serde(default)]
+    pub tmp: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -52,6 +55,16 @@ pub struct Settings {
     pub close_to_tray: bool,
     pub show_done_window: bool,
     pub port: u16,
+    #[serde(default)]
+    pub speed_limit: bool,
+    #[serde(default = "default_kbps")]
+    pub speed_kbps: u64,
+    #[serde(default)]
+    pub temp_dir: String,
+}
+
+fn default_kbps() -> u64 {
+    1024
 }
 
 impl Default for Settings {
@@ -61,6 +74,9 @@ impl Default for Settings {
             close_to_tray: true,
             show_done_window: true,
             port: 38597,
+            speed_limit: false,
+            speed_kbps: 1024,
+            temp_dir: String::new(),
         }
     }
 }
@@ -96,6 +112,8 @@ pub struct Core {
     pub pending: Mutex<Option<NewReq>>,
     pub token: String,
     pub app: AppHandle,
+    /// Slot waktu berikutnya untuk pembatas kecepatan global.
+    pub slot: Mutex<std::time::Instant>,
 }
 
 // ---------- util ----------
@@ -320,7 +338,26 @@ impl Core {
             pending: Mutex::new(None),
             token,
             app: app.clone(),
+            slot: Mutex::new(std::time::Instant::now()),
         })
+    }
+
+    /// Pembatas kecepatan global (semua unduhan berbagi satu jatah). Mengembalikan jeda sebelum menulis n byte.
+    pub fn throttle_delay(&self, n: usize) -> Duration {
+        let (on, kbps) = {
+            let s = self.settings.lock().unwrap();
+            (s.speed_limit, s.speed_kbps)
+        };
+        if !on || kbps == 0 {
+            return Duration::ZERO;
+        }
+        let rate = (kbps * 1024) as f64;
+        let cost = Duration::from_secs_f64(n as f64 / rate);
+        let now = std::time::Instant::now();
+        let mut slot = self.slot.lock().unwrap();
+        let start = if *slot > now { *slot } else { now };
+        *slot = start + cost;
+        start.saturating_duration_since(now)
     }
 
     pub fn list(&self) -> Vec<Download> {
@@ -410,6 +447,7 @@ impl Core {
             finished_at: None,
             error: None,
             speed: 0.0,
+            tmp: None,
         };
         self.map.lock().unwrap().insert(
             id.clone(),
@@ -464,6 +502,9 @@ impl Core {
             if delete_file {
                 tokio::time::sleep(Duration::from_millis(600)).await;
                 let _ = tokio::fs::remove_file(Path::new(&e.dl.dir).join(&e.dl.filename)).await;
+                if let Some(t) = &e.dl.tmp {
+                    let _ = tokio::fs::remove_file(t).await;
+                }
             }
         }
         self.persist();
@@ -569,13 +610,75 @@ fn mark_done(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>) {
     }
 }
 
+/// Berkas tempat data ditulis: folder sementara jika dipakai, kalau tidak langsung folder tujuan.
+fn work_path(d: &Download) -> PathBuf {
+    match &d.tmp {
+        Some(t) => PathBuf::from(t),
+        None => PathBuf::from(&d.dir).join(&d.filename),
+    }
+}
+
+/// Pindahkan berkas dari folder sementara ke folder tujuan setelah semua segmen selesai.
+async fn finalize(core: &Arc<Core>, id: &str) -> Result<(), String> {
+    let d = match core.get(id) {
+        Some(d) => d,
+        None => return Ok(()),
+    };
+    let tmp = match &d.tmp {
+        Some(t) => PathBuf::from(t),
+        None => return Ok(()),
+    };
+    let dest = PathBuf::from(&d.dir).join(&d.filename);
+    let _ = tokio::fs::create_dir_all(&d.dir).await;
+    if tokio::fs::rename(&tmp, &dest).await.is_err() {
+        tokio::fs::copy(&tmp, &dest)
+            .await
+            .map_err(|e| format!("Gagal memindahkan berkas dari folder sementara: {}", e))?;
+        let _ = tokio::fs::remove_file(&tmp).await;
+    }
+    let mut m = core.map.lock().unwrap();
+    if let Some(e) = m.get_mut(id) {
+        e.dl.tmp = None;
+    }
+    Ok(())
+}
+
+/// Tunggu `d` dalam potongan pendek supaya jeda/batal tetap responsif.
+async fn wait_slice(ctrl: &Arc<AtomicU8>, d: Duration) {
+    let mut left = d;
+    while left > Duration::ZERO {
+        if ctrl.load(Ordering::SeqCst) != RUN {
+            return;
+        }
+        let step = std::cmp::min(left, Duration::from_millis(200));
+        tokio::time::sleep(step).await;
+        left -= step;
+    }
+}
+
 async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
+    // Pilih folder sementara hanya untuk unduhan yang belum punya progres.
+    let temp_dir = core.settings.lock().unwrap().temp_dir.trim().to_string();
+    {
+        let mut m = core.map.lock().unwrap();
+        if let Some(e) = m.get_mut(&id) {
+            if e.dl.tmp.is_none() && !temp_dir.is_empty() && !e.dl.segments.iter().any(|s| s.done > 0) {
+                e.dl.tmp = Some(PathBuf::from(&temp_dir).join(format!("{}.part", id)).to_string_lossy().to_string());
+            }
+        }
+    }
     let snap = match core.get(&id) {
         Some(d) => d,
         None => return,
     };
-    let path = PathBuf::from(&snap.dir).join(&snap.filename);
+    let path = work_path(&snap);
 
+    if let Some(parent) = path.parent() {
+        if let Err(e) = tokio::fs::create_dir_all(parent).await {
+            mark_error(&core, &id, &ctrl, format!("Folder sementara tidak bisa dibuat: {}", e));
+            return;
+        }
+    }
     if let Err(e) = tokio::fs::create_dir_all(&snap.dir).await {
         mark_error(&core, &id, &ctrl, format!("Folder tujuan tidak bisa dibuat: {}", e));
         return;
@@ -657,6 +760,10 @@ async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
     if ctrl.load(Ordering::SeqCst) != RUN {
         return; // dijeda
     }
+    if let Err(e) = finalize(&core, &id).await {
+        mark_error(&core, &id, &ctrl, e);
+        return;
+    }
     mark_done(&core, &id, &ctrl);
 }
 
@@ -677,7 +784,7 @@ fn seg_ctx(core: &Core, id: &str, idx: usize) -> Option<SegCtx> {
     let s = e.dl.segments.get(idx)?;
     Some(SegCtx {
         url: e.dl.url.clone(),
-        path: PathBuf::from(&e.dl.dir).join(&e.dl.filename),
+        path: work_path(&e.dl),
         start: s.start,
         end: s.end,
         done: s.done,
@@ -788,6 +895,14 @@ async fn segment_once(
                 }
                 if data.is_empty() {
                     break;
+                }
+                let wait = core.throttle_delay(data.len());
+                if !wait.is_zero() {
+                    wait_slice(ctrl, wait).await;
+                    if ctrl.load(Ordering::SeqCst) != RUN {
+                        let _ = file.flush().await;
+                        return Ok(());
+                    }
                 }
                 file.write_all(data)
                     .await
