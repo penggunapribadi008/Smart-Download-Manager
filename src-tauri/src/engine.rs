@@ -125,6 +125,11 @@ pub fn category_of(name: &str) -> &'static str {
 
 pub fn default_dir(category: &str) -> String {
     let base = dirs::download_dir().unwrap_or_else(|| PathBuf::from("."));
+    if let Some(name) = category.strip_prefix("c:") {
+        let clean = sanitize(name);
+        let clean = if clean.trim().is_empty() { "Lainnya".to_string() } else { clean };
+        return base.join(clean).to_string_lossy().to_string();
+    }
     let sub = match category {
         "compressed" => "Compressed",
         "program" => "Program",

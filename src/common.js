@@ -8,7 +8,7 @@ const ICONS = {
   pause: '<path d="M9 6v12M15 6v12"/>',
   play: '<path d="M8 5l11 7-11 7z"/>',
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/>',
   search: '<circle cx="11" cy="11" r="6"/><path d="M20 20l-4-4"/>',
   grid: '<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/>',
   download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
@@ -27,20 +27,69 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   tray: '<path d="M12 4v9M8.5 9.5L12 13l3.5-3.5M4 17v3h16v-3"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'
 };
 const ic = (n) => `<svg viewBox="0 0 24 24">${ICONS[n] || ''}</svg>`;
 
-// kategori ala IDM: [kunci, label, ikon]
-const CATS = [
+// kategori ala IDM: [kunci, label, ikon]. Kategori buatan pengguna disimpan di localStorage (kunci "c:Nama").
+const BASE_CATS = [
   ['compressed', 'Compressed', 'archive'],
   ['program', 'Program', 'app'],
   ['video', 'Video', 'video'],
   ['music', 'Music', 'music'],
   ['document', 'Document', 'file']
 ];
-const catIcon = (k) => (CATS.find((c) => c[0] === k) || CATS[4])[2];
+const customCats = () => { try { return JSON.parse(localStorage.getItem('sdm-cats') || '[]'); } catch { return []; } };
+const getCats = () => BASE_CATS.concat(customCats().map((n) => ['c:' + n, n, 'folder']));
+function addCustomCat(name) {
+  name = name.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 24);
+  if (!name) return null;
+  const all = getCats();
+  const hit = all.find((c) => c[1].toLowerCase() === name.toLowerCase());
+  if (hit) return hit[0];
+  localStorage.setItem('sdm-cats', JSON.stringify(customCats().concat(name)));
+  return 'c:' + name;
+}
+const findCat = (k) => getCats().find((c) => c[0] === k) || (k && k.startsWith('c:') ? [k, k.slice(2), 'folder'] : BASE_CATS[4]);
+const catIcon = (k) => findCat(k)[2];
+
+// ikon aplikasi: dikenali dari nama file / sumber unduhan (favicon situs resminya)
+const APPS = {
+  discord: 'discord.com', chrome: 'google.com/chrome', googlechrome: 'google.com/chrome', firefox: 'mozilla.org/firefox',
+  vlc: 'videolan.org', steam: 'steampowered.com', spotify: 'spotify.com', telegram: 'telegram.org', whatsapp: 'whatsapp.com',
+  zoom: 'zoom.us', obs: 'obsproject.com', '7z': '7-zip.org', winrar: 'rarlab.com', npp: 'notepad-plus-plus.org',
+  notepad: 'notepad-plus-plus.org', vscode: 'code.visualstudio.com', git: 'git-scm.com', node: 'nodejs.org',
+  python: 'python.org', epic: 'epicgames.com', riot: 'riotgames.com', nvidia: 'nvidia.com', qbittorrent: 'qbittorrent.org',
+  utorrent: 'utorrent.com', anydesk: 'anydesk.com', teamviewer: 'teamviewer.com', figma: 'figma.com', slack: 'slack.com',
+  skype: 'skype.com', brave: 'brave.com', opera: 'opera.com', edge: 'microsoft.com/edge', filezilla: 'filezilla-project.org',
+  audacity: 'audacityteam.org', handbrake: 'handbrake.fr', blender: 'blender.org', gimp: 'gimp.org', krita: 'krita.org',
+  inkscape: 'inkscape.org', postman: 'postman.com', docker: 'docker.com', capcut: 'capcut.com', wps: 'wps.com',
+  idm: 'internetdownloadmanager.com', itunes: 'apple.com/itunes', line: 'line.me', tiktok: 'tiktok.com', cursor: 'cursor.com',
+  claude: 'claude.ai', obsidian: 'obsidian.md', notion: 'notion.so', paint: 'getpaint.net', everything: 'voidtools.com'
+};
+const GENERIC_HOST = /(github|gitlab|sourceforge|mediafire|mega\.|google|dropbox|pixeldrain|1fichier|amazonaws|cloudfront|fastly|akamai|azureedge|onedrive|sharepoint|archive\.org|fosshub|softpedia|filehippo|cnet|gofile|wetransfer|transfer\.sh|cdn|download|files?\.|dl\.)/i;
+function appIconUrl(d) {
+  if (!d || d.category !== 'program') return null;
+  const tokens = d.filename.replace(/\.[^.]+$/, '').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9+]+/).filter(Boolean);
+  let dom = null;
+  for (const k of Object.keys(APPS)) {
+    if (tokens.some((t) => t === k || (k.length >= 4 && t.startsWith(k)))) { dom = APPS[k]; break; }
+  }
+  if (!dom) {
+    const h = host(d.url).replace(/^www\./, '');
+    if (h && !GENERIC_HOST.test(h) && h.includes('.')) dom = h;
+  }
+  return dom ? 'https://www.google.com/s2/favicons?sz=128&domain_url=' + encodeURIComponent('https://' + dom) : null;
+}
+// isi ikon: gambar ikon (jika ada) dengan cadangan ikon kategori bila gagal dimuat
+function iconHtml(d, real) {
+  const fb = ic(catIcon(d.category));
+  const src = real || appIconUrl(d);
+  if (!src) return fb;
+  return `<span style="display:contents"><img src="${esc(src)}" alt="" draggable="false" data-fb="${esc(fb)}" onerror="this.parentNode.innerHTML=this.dataset.fb" onload="if(this.naturalWidth<=16&&this.src.indexOf('google.com/s2')>0)this.onerror()"></span>`;
+}
 
 const nf = (n, d = 1) => n.toLocaleString('id-ID', { minimumFractionDigits: d, maximumFractionDigits: d });
 function fmtSize(b) {

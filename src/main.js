@@ -46,7 +46,7 @@ function drawSide() {
     nav('lib', 'done', 'Selesai', 'check', c((i) => i.status === 'done'), lib === 'done') +
     nav('lib', 'queued', 'Antrian', 'clock', c((i) => i.status === 'queued'), lib === 'queued') +
     '<div class="sec" style="margin-top:20px">KATEGORI</div>' +
-    CATS.map(([k, l, icon]) => nav('kind', k, l, icon, c((i) => i.category === k), kind === k)).join('') +
+    getCats().map(([k, l, icon]) => nav('kind', k, l, icon, c((i) => i.category === k), kind === k)).join('') +
     `<div class="store"><b>${ic('folder')}Total terunduh</b><span class="mu">${fmtSize(total)}</span></div>`;
 }
 
@@ -54,6 +54,17 @@ function drawTabs() {
   $('#tabs').innerHTML = [['all', 'Semua'], ['running', 'Berjalan'], ['done', 'Selesai'], ['queued', 'Antrian']]
     .map(([v, l]) => `<button class="tab ${lib === v && kind === 'all' ? 'on' : ''}" data-v="${v}">${l}</button>`)
     .join('');
+}
+
+// ikon asli file (untuk .exe/.msi yang sudah selesai) diambil dari Windows, disimpan sementara
+const iconCache = new Map();
+function realIcon(i) {
+  if (i.status !== 'done' || !/\.(exe|msi)$/i.test(i.filename)) return null;
+  if (!iconCache.has(i.id)) {
+    iconCache.set(i.id, null);
+    invoke('file_icon', { id: i.id }).then((r) => { if (r) { iconCache.set(i.id, r); draw(true); } }).catch(() => {});
+  }
+  return iconCache.get(i.id);
 }
 
 function row(i) {
@@ -65,7 +76,7 @@ function row(i) {
   const tip = i.error ? ` title="${esc(i.error)}"` : '';
   return `<div class="row ${sel.has(i.id) ? 'sel' : ''}" data-id="${i.id}">
     <span><span class="cb">${sel.has(i.id) ? ic('check') : ''}</span></span>
-    <span class="nm"><span class="tile">${ic(catIcon(i.category))}</span><span class="t" title="${esc(i.filename)}">${esc(i.filename)}</span></span>
+    <span class="nm"><span class="tile">${iconHtml(i, realIcon(i))}</span><span class="t" title="${esc(i.filename)}">${esc(i.filename)}</span></span>
     <span class="mu">${fmtSize(i.size)}</span>
     <span class="pg ${pcls}"><span class="track"><i style="width:${pct}%"></i></span>${Math.round(pct)}%</span>
     <span>${speed}</span>
@@ -99,7 +110,7 @@ function draw(force) {
   drawTabs();
   drawRows();
   drawFoot();
-  $('#ttl').textContent = kind !== 'all' ? (CATS.find((c) => c[0] === kind) || [])[1] || 'Unduhan' : TITLES[lib];
+  $('#ttl').textContent = kind !== 'all' ? findCat(kind)[1] || 'Unduhan' : TITLES[lib];
   $('#tbl').scrollTop = scroll;
 }
 

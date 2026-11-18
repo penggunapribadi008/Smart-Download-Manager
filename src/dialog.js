@@ -38,17 +38,48 @@ async function initNew() {
 
   let settings = { connections: 8 };
   try { settings = await invoke('get_settings'); } catch {}
-  let info = null, category = 'document', manualDir = false, manualName = false, extra = { referer: null, cookies: null }, timer = null;
+  let info = null, category = 'document', manualCat = false, manualDir = false, manualName = false, extra = { referer: null, cookies: null }, timer = null;
 
   const hint = (t, bad) => { const h = $('#hint'); h.textContent = t; h.className = 'hint' + (bad ? ' bad' : ''); };
-  $('#cats').innerHTML = CATS.map(([k, l]) => `<button class="cat" data-k="${k}">${l}</button>`).join('');
-
-  function paintCat() {
-    document.querySelectorAll('.cat').forEach((b) => b.classList.toggle('on', b.dataset.k === category));
-    $('#pvi').innerHTML = ic(catIcon(category));
+  const catsBox = $('#cats');
+  function drawCats() {
+    const cur = findCat(category);
+    catsBox.innerHTML = `<div class="sel" id="sel">
+        <button class="selb" id="selb" type="button">${ic(cur[2])}<span>${esc(cur[1])}</span><span class="cv">${ic('chev')}</span></button>
+        <div class="opts">${getCats().map(([k, l, i]) => `<button class="opt ${k === category ? 'on' : ''}" type="button" data-k="${esc(k)}">${ic(i)}<span>${esc(l)}</span></button>`).join('')}</div>
+      </div>
+      <button class="cadd" id="cadd" type="button" title="Tambah kategori">${ic('plus')}</button>`;
   }
-  async function setCategory(k) {
+  function paintCat() {
+    drawCats();
+    const d = { filename: $('#fn').value, url: $('#u').value, category };
+    $('#pvi').innerHTML = iconHtml(d);
+  }
+  const closeSel = () => { const s = $('#sel'); if (s) s.classList.remove('open'); };
+  catsBox.onclick = (e) => {
+    e.stopPropagation();
+    if (e.target.closest('#selb')) { $('#sel').classList.toggle('open'); return; }
+    const o = e.target.closest('.opt');
+    if (o) { setCategory(o.dataset.k); return; }
+    if (e.target.closest('#cadd')) {
+      catsBox.innerHTML = '<input class="newcat" id="newcat" maxlength="24" placeholder="Nama kategori baru, lalu Enter" spellcheck="false">';
+      const inp = $('#newcat');
+      inp.focus();
+      let done = false;
+      const finish = (save) => {
+        if (done) return;
+        done = true;
+        const k = save ? addCustomCat(inp.value) : null;
+        if (k) setCategory(k); else paintCat();
+      };
+      inp.onkeydown = (ev) => { if (ev.key === 'Enter') finish(true); if (ev.key === 'Escape') { ev.stopPropagation(); finish(false); } };
+      inp.onblur = () => finish(!!inp.value.trim());
+    }
+  };
+  addEventListener('click', closeSel);
+  async function setCategory(k, auto) {
     category = k;
+    if (!auto) manualCat = true;
     paintCat();
     if (!manualDir) $('#dir').value = await invoke('default_dir_for', { category: k });
   }
@@ -71,7 +102,7 @@ async function initNew() {
     try {
       info = await invoke('probe_url', { url, referer: extra.referer, cookies: extra.cookies });
       if (!manualName) $('#fn').value = info.filename;
-      await setCategory(info.category);
+      if (!manualCat) await setCategory(info.category, true); else paintCat();
       hint('Tautan valid' + (info.https ? '  ·  Koneksi aman HTTPS' : ''));
     } catch (e) {
       info = null;
@@ -92,9 +123,8 @@ async function initNew() {
 
   $('#u').oninput = () => { clearTimeout(timer); timer = setTimeout(check, 500); };
   $('#u').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); check(); } };
-  $('#fn').oninput = () => { manualName = true; category !== null && paintMeta(); ready(); };
+  $('#fn').oninput = () => { manualName = true; paintMeta(); $('#pvi').innerHTML = iconHtml({ filename: $('#fn').value, url: $('#u').value, category }); ready(); };
   $('#dir').oninput = () => { manualDir = true; ready(); };
-  $('#cats').onclick = (e) => { const b = e.target.closest('.cat'); if (b) setCategory(b.dataset.k); };
 
   async function submit(start) {
     $('#go').disabled = true; $('#queue').disabled = true;
@@ -113,7 +143,7 @@ async function initNew() {
 
   listen('new-request', applyPending);
   paintCat();
-  await setCategory('document');
+  await setCategory('document', true);
   await applyPending();
   $('#u').focus();
 }
@@ -152,7 +182,7 @@ async function initProgress() {
   function render() {
     if (!d) return;
     const pct = d.size > 0 ? Math.min(100, (d.downloaded / d.size) * 100) : d.status === 'done' ? 100 : 0;
-    $('#ti').innerHTML = ic(catIcon(d.category));
+    $('#ti').innerHTML = iconHtml(d);
     $('#nm').textContent = d.filename;
     $('#sub').textContent = d.error ? d.error : host(d.url);
     $('#sub').style.color = d.error ? 'var(--err)' : '';
@@ -209,7 +239,7 @@ async function initDone() {
   if (!d) { closeWin(); return; }
   root.innerHTML = bar('Unduhan selesai') + `
   <div class="dbody">
-    <div class="bigtile" style="left:20px;top:21px;width:48px;height:48px;border-radius:12px">${ic(catIcon(d.category)).replace('<svg', '<svg style="width:26px;height:26px"')}</div>
+    <div class="bigtile" style="left:20px;top:21px;width:48px;height:48px;border-radius:12px"><span id="dic" style="display:contents">${iconHtml(d)}</span></div>
     <div class="nowrap" style="position:absolute;left:80px;right:20px;top:21px;font-size:14px;font-weight:600" id="nm"></div>
     <div style="position:absolute;left:80px;top:43px;font-size:12px;color:var(--dmute)">${fmtSize(d.size)}</div>
     <div class="nowrap" style="position:absolute;left:80px;right:20px;top:62px;font-size:12px;color:var(--dmute)" id="loc"></div>
@@ -218,6 +248,7 @@ async function initDone() {
     <button class="dbtn pri" id="bo" style="left:400px;top:116px;width:100px">Buka file</button>
   </div>`;
   $('#nm').textContent = d.filename;
+  if (/\.(exe|msi)$/i.test(d.filename)) invoke('file_icon', { id: ID }).then((r) => { if (r) $('#dic').innerHTML = iconHtml(d, r); }).catch(() => {});
   $('#loc').textContent = d.dir;
   $('#loc').title = d.dir;
   $('#cx').onclick = closeWin;

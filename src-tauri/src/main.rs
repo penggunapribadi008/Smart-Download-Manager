@@ -195,6 +195,50 @@ fn default_dir_for(category: String) -> String {
     engine::default_dir(&category)
 }
 
+/// Ikon asli file (.exe/.msi) lewat Windows; hasil berupa data URI PNG.
+#[cfg(target_os = "windows")]
+fn icon_b64(path: &PathBuf) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+    if !path.exists() {
+        return None;
+    }
+    let script = "Add-Type -AssemblyName System.Drawing; $i=[System.Drawing.Icon]::ExtractAssociatedIcon($env:SDM_ICON_PATH); if($i){$b=$i.ToBitmap(); $m=New-Object System.IO.MemoryStream; $b.Save($m,[System.Drawing.Imaging.ImageFormat]::Png); [Convert]::ToBase64String($m.ToArray())}";
+    let out = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script])
+        .env("SDM_ICON_PATH", path)
+        .creation_flags(0x0800_0000)
+        .output()
+        .ok()?;
+    let txt = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if txt.len() < 20 {
+        None
+    } else {
+        Some(format!("data:image/png;base64,{}", txt))
+    }
+}
+
+#[tauri::command]
+async fn file_icon(core: State<'_, Arc<Core>>, id: String) -> Result<Option<String>, String> {
+    let d = match core.get(&id) {
+        Some(d) => d,
+        None => return Ok(None),
+    };
+    let path = PathBuf::from(&d.dir).join(&d.filename);
+    #[cfg(target_os = "windows")]
+    {
+        let r = tauri::async_runtime::spawn_blocking(move || icon_b64(&path))
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(r)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Ok(None)
+    }
+}
+
 #[tauri::command]
 fn category_for(filename: String) -> String {
     engine::category_of(&filename).to_string()
@@ -364,6 +408,7 @@ fn main() {
             open_folder,
             default_dir_for,
             category_for,
+            file_icon,
             open_new_dialog,
             take_pending_new,
             open_progress,
