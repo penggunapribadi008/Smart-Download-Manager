@@ -27,6 +27,7 @@ const ICONS = {
   close: '<path d="M6 6l12 12M18 6L6 18"/>',
   tray: '<path d="M12 4v9M8.5 9.5L12 13l3.5-3.5M4 17v3h16v-3"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
   chev: '<path d="M6 9l6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'
@@ -48,15 +49,24 @@ const customCats = () => {
 };
 const getCats = () => BASE_CATS.concat(customCats().map((c) => ['c:' + c.n, c.n, 'folder']));
 const catDir = (k) => { const c = customCats().find((x) => 'c:' + x.n === k); return c ? c.d || '' : ''; };
-function addCustomCat(name, dir) {
+const normExts = (t) => [...new Set(String(t || '').toLowerCase().split(/[\s,;]+/).map((x) => x.replace(/^\.+/, '').replace(/[^a-z0-9]/g, '')).filter(Boolean))];
+function addCustomCat(name, dir, exts) {
   name = name.trim().replace(/[\\/:*?"<>|]/g, '').slice(0, 24);
   if (!name) return null;
-  const all = getCats();
-  const hit = all.find((c) => c[1].toLowerCase() === name.toLowerCase());
-  if (hit) return hit[0];
-  localStorage.setItem('sdm-cats', JSON.stringify(customCats().concat({ n: name, d: dir || '' })));
+  if (getCats().some((c) => c[1].toLowerCase() === name.toLowerCase())) return null; // nama sudah dipakai
+  localStorage.setItem('sdm-cats', JSON.stringify(customCats().concat({ n: name, d: dir || '', e: normExts(exts) })));
   return 'c:' + name;
 }
+function removeCustomCat(k) {
+  localStorage.setItem('sdm-cats', JSON.stringify(customCats().filter((c) => 'c:' + c.n !== k)));
+}
+// kategori buatan pengguna yang cocok dengan jenis file (mis. mp4) — null jika tidak ada
+const catByExt = (fn) => {
+  const m = /\.([a-z0-9]+)$/i.exec(fn || '');
+  if (!m) return null;
+  const c = customCats().find((x) => (x.e || []).includes(m[1].toLowerCase()));
+  return c ? 'c:' + c.n : null;
+};
 const findCat = (k) => getCats().find((c) => c[0] === k) || (k && k.startsWith('c:') ? [k, k.slice(2), 'folder'] : BASE_CATS[4]);
 const catIcon = (k) => findCat(k)[2];
 

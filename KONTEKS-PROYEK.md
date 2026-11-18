@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.1.2 (pra-release 0.1.0 dan 0.1.1 sudah terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.2.0 (pra-release 0.1.0, 0.1.1, 0.1.2 sudah terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -30,6 +30,18 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   5. Pengaturan ditulis ulang: batas kecepatan global (toggle + nilai KB/s atau MB/s), folder sementara (file ditulis ke `<id>.part` lalu dipindah saat selesai), koneksi, tray, ekstensi.
   6. Pasang ekstensi: tombol Chrome/Edge/Brave di Pengaturan menulis ekstensi ke `%APPDATA%\com.rama.smartdownloadmanager\extension` (token otomatis lewat config.json), menyalin path ke clipboard, dan membuka halaman ekstensi browser. Instal 1 klik sungguhan hanya mungkin lewat Chrome Web Store / Edge Add-ons (belum dibuat).
   7. Dialog progres: setelah selesai berubah jadi tampilan "Unduhan selesai" di jendela yang sama (tidak lagi tertulis "Mengunduh file").
+
+- 2026-11-19 (v0.2.0): sepuluh perbaikan dari Rama:
+  1. Installer default ke `C:\Program Files (x86)\Smart Download Manager`: `installMode: perMachine` + build 32-bit (`--target i686-pc-windows-msvc`, workflow ikut diubah). Installer minta izin admin.
+  2. Data aplikasi di `%LOCALAPPDATA%\Smart Download Manager` (settings, downloads, token) dan WebView2 di subfolder `WebView2` (env `WEBVIEW2_USER_DATA_FOLDER` di `main()`). Data lama dari `%APPDATA%\com.rama.smartdownloadmanager` disalin otomatis sekali. Folder lama boleh dihapus manual.
+  3. Pengaturan: sidebar (Umum, Unduhan, Folder, Browser, Tentang), jendela 720x520.
+  4. Port dan token tidak lagi ditampilkan. Pairing otomatis lewat `GET /pair` (hanya asal ekstensi/tanpa Origin).
+  5. Tombol Buka folder di dialog selesai menutup dialog.
+  6. Kategori baru lewat modal: Nama, File Type (ekstensi, otomatis dipakai saat unduhan cocok), Folder (Browse). Kategori buatan bisa dihapus lewat tanda x di dropdown.
+  7. Kotak di sekitar ikon di dialog Unduhan baru dihapus.
+  8. UI utama didesain ulang (sidebar, tabel dua baris dengan host, status pill, aksi cepat saat hover, pilih semua, tombol aktif sesuai pilihan, empty state, footer ringkas).
+  9. Pemasangan 1 klik hanya mungkin lewat toko ekstensi. Paket siap unggah + panduan: folder `extension-store/`. Setelah terbit isi `CHROME_STORE_URL`/`EDGE_STORE_URL` di `main.rs`.
+  10. Unduhan ganda: ekstensi kini membatalkan unduhan browser lebih dulu (sebelum bicara ke app) dan mengembalikannya ke browser hanya jika app gagal; server membuang permintaan URL sama dalam 5 detik.
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

@@ -275,7 +275,7 @@ async fn open_done(app: AppHandle, id: String) -> Result<(), String> {
 
 #[tauri::command]
 async fn open_settings(app: AppHandle) -> Result<(), String> {
-    open_window(&app, "settings", "Pengaturan", 580.0, 640.0)
+    open_window(&app, "settings", "Pengaturan", 720.0, 520.0)
 }
 
 #[tauri::command]
@@ -336,26 +336,15 @@ fn ext_files() -> Vec<(&'static str, &'static [u8])> {
     ]
 }
 
-/// Siapkan folder ekstensi (lengkap dengan token terisi otomatis) dan buka halaman ekstensi browser.
-#[tauri::command]
-fn install_extension(core: State<'_, Arc<Core>>, browser: String) -> Result<String, String> {
-    let dir = core.data_dir.join("extension");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    for (name, bytes) in ext_files() {
-        std::fs::write(dir.join(name), bytes).map_err(|e| format!("Gagal menulis {}: {}", name, e))?;
-    }
-    let port = core.settings.lock().unwrap().port;
-    let cfg = format!("{{\"port\":{},\"token\":\"{}\"}}", port, core.token);
-    std::fs::write(dir.join("config.json"), cfg).map_err(|e| e.to_string())?;
+// Isi dengan alamat halaman ekstensi di toko setelah dipublikasikan, supaya pemasangan cukup 1 klik.
+const CHROME_STORE_URL: &str = "";
+const EDGE_STORE_URL: &str = "";
+
+fn open_in_browser(exe: &str, url: &str) {
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         use std::process::Command;
-        let (exe, url) = match browser.as_str() {
-            "edge" => ("msedge", "edge://extensions"),
-            "brave" => ("brave", "brave://extensions"),
-            _ => ("chrome", "chrome://extensions"),
-        };
         let _ = Command::new("cmd")
             .args(["/C", "start", "", exe, url])
             .creation_flags(0x0800_0000)
@@ -363,8 +352,39 @@ fn install_extension(core: State<'_, Arc<Core>>, browser: String) -> Result<Stri
     }
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = &browser;
+        let _ = (exe, url);
     }
+}
+
+/// Pasang ekstensi: buka halaman toko jika sudah ada (1 klik), kalau belum siapkan folder ekstensi
+/// dan buka halaman ekstensi browser. Pairing token berjalan otomatis lewat server lokal.
+#[tauri::command]
+fn install_extension(core: State<'_, Arc<Core>>, browser: String) -> Result<String, String> {
+    let store = match browser.as_str() {
+        "edge" => EDGE_STORE_URL,
+        "brave" | "chrome" => CHROME_STORE_URL,
+        _ => "",
+    };
+    let exe = match browser.as_str() {
+        "edge" => "msedge",
+        "brave" => "brave",
+        _ => "chrome",
+    };
+    if !store.is_empty() {
+        open_in_browser(exe, store);
+        return Ok("store".to_string());
+    }
+    let dir = core.data_dir.join("extension");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (name, bytes) in ext_files() {
+        std::fs::write(dir.join(name), bytes).map_err(|e| format!("Gagal menulis {}: {}", name, e))?;
+    }
+    let page = match browser.as_str() {
+        "edge" => "edge://extensions",
+        "brave" => "brave://extensions",
+        _ => "chrome://extensions",
+    };
+    open_in_browser(exe, page);
     Ok(dir.to_string_lossy().to_string())
 }
 
@@ -460,6 +480,12 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 fn main() {
+    // Data WebView2 di %LOCALAPPDATA%\Smart Download Manager\WebView2 (bukan folder bernama identifier)
+    if let Some(d) = dirs::data_local_dir() {
+        let p = d.join("Smart Download Manager").join("WebView2");
+        let _ = std::fs::create_dir_all(&p);
+        std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &p);
+    }
     tauri::Builder::default()
         .setup(|app| {
             let handle = app.handle().clone();

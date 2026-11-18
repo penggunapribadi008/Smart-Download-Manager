@@ -25,12 +25,14 @@ npm run dev      # mode pengembangan
 npm run build    # buat installer
 ```
 
-## Memasang ekstensi browser (Chrome / Edge)
+## Memasang ekstensi browser (Chrome / Edge / Brave)
 
-1. Buka `chrome://extensions` (atau `edge://extensions`), nyalakan **Mode pengembang**.
-2. Klik **Muat yang belum dikemas** dan pilih folder `extensions/chromium`.
-3. Di aplikasi, buka **Pengaturan** dan salin **Token pairing**.
-4. Di ekstensi, buka **Opsi**, tempel token, lalu **Simpan**.
+Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi dan membuka halaman ekstensi browser.
+Di sana nyalakan **Mode pengembang**, klik **Muat yang belum dikemas**, lalu tempel folder yang sudah disalin ke clipboard.
+Pairing berjalan otomatis (tidak ada token yang perlu disalin).
+
+Pemasangan 1 klik hanya bisa lewat toko ekstensi (Chrome Web Store / Edge Add-ons). Lihat `extension-store/PUBLIKASI.md`.
+Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src-tauri/src/main.rs`; tombolnya otomatis membuka halaman toko.
 
 Setelah itu unduhan dari browser otomatis muncul di dialog **Unduhan baru**. Klik kanan tautan juga menyediakan
 **Unduh dengan Smart Download Manager**. Jika aplikasi tidak berjalan, browser mengunduh seperti biasa.
@@ -39,7 +41,7 @@ Setelah itu unduhan dari browser otomatis muncul di dialog **Unduhan baru**. Kli
 
 ```
 src-tauri/src/engine.rs   engine: probe URL, unduhan bersegmen, resume, status, kecepatan
-src-tauri/src/server.rs   server lokal 127.0.0.1:38597 untuk ekstensi (token + cek Origin)
+src-tauri/src/server.rs   server lokal 127.0.0.1:38597 untuk ekstensi (pairing otomatis + cek Origin)
 src-tauri/src/main.rs     jendela, tray, perintah (command) ke UI
 src/                      UI: index.html (utama), dialog.html (Unduhan baru, Progres, Selesai, Pengaturan)
 extensions/chromium/      ekstensi Chrome/Edge (Manifest V3)
@@ -61,9 +63,9 @@ Data pengguna (daftar unduhan, pengaturan, token) disimpan di folder data aplika
 | Progres pipih + minimize + minimize ke tray | Ada |
 | Unduhan selesai (Buka folder / Buka file) | Ada |
 | Tray (buka, jeda semua, lanjutkan semua, keluar) | Ada |
-| Ekstensi Chrome/Edge + token pairing | Ada |
+| Ekstensi Chrome/Edge + pairing otomatis | Ada |
 | Tema terang dan gelap | Ada |
-| Pengaturan dasar (koneksi, tray, port, token) | Ada, desain belum dari Figma |
+| Pengaturan (umum, unduhan, folder, browser) dengan sidebar | Ada |
 | Antrian sungguhan, penjadwal, batas kecepatan | Belum |
 | Pembagian segmen dinamis | Belum |
 | Video grabber HLS/DASH | Belum |

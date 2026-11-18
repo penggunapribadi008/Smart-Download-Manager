@@ -1,20 +1,33 @@
 // Mengalihkan unduhan browser ke Smart Download Manager lewat server lokal (127.0.0.1).
 const DEFAULTS = { port: 38597, token: '', intercept: true };
-// Jika token belum ada, baca config.json yang ditulis aplikasi ke folder ekstensi (pairing otomatis).
+const bypass = new Map(); // url -> waktu: unduhan yang sengaja dikembalikan ke browser
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Pairing otomatis: token diminta dari aplikasi yang sedang berjalan, tidak perlu disalin manual.
 async function cfg() {
   let c = await chrome.storage.local.get(DEFAULTS);
   if (!c.token) {
     try {
-      const j = await (await fetch(chrome.runtime.getURL('config.json'))).json();
+      const r = await fetch(`http://127.0.0.1:${c.port}/pair`, { signal: AbortSignal.timeout(2000) });
+      const j = await r.json();
       if (j && j.token) {
-        c = { ...c, port: j.port || c.port, token: j.token };
-        await chrome.storage.local.set({ port: c.port, token: c.token });
+        c = { ...c, token: j.token };
+        await chrome.storage.local.set({ token: j.token });
       }
     } catch (e) {
-      // tidak ada config.json (ekstensi dipasang manual)
+      // aplikasi belum berjalan
     }
   }
   return c;
+}
+
+async function appAlive(c) {
+  try {
+    const r = await fetch(`http://127.0.0.1:${c.port}/ping`, { signal: AbortSignal.timeout(1000) });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
 }
 
 async function cookieHeader(url) {
@@ -27,31 +40,68 @@ async function cookieHeader(url) {
 }
 
 async function send(payload) {
-  const c = await cfg();
-  const res = await fetch(`http://127.0.0.1:${c.port}/download`, {
+  let c = await cfg();
+  let res = await postDownload(c, payload);
+  if (res.status === 401) {
+    // token berubah (aplikasi diinstal ulang): pairing ulang sekali
+    await chrome.storage.local.set({ token: '' });
+    c = await cfg();
+    res = await postDownload(c, payload);
+  }
+  return res.ok;
+}
+
+function postDownload(c, payload) {
+  return fetch(`http://127.0.0.1:${c.port}/download`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-SDM-Token': c.token },
     body: JSON.stringify(payload)
   });
-  return res.ok;
+}
+
+// Hentikan unduhan browser sampai benar-benar berhenti, lalu hapus dari daftar unduhan browser.
+async function stopBrowserDownload(id) {
+  for (let i = 0; i < 4; i++) {
+    await new Promise((res) => chrome.downloads.cancel(id, () => { void chrome.runtime.lastError; res(); }));
+    const [it] = await chrome.downloads.search({ id });
+    if (!it || it.state !== 'in_progress') break;
+    await sleep(150);
+  }
+  await new Promise((res) => chrome.downloads.erase({ id }, () => { void chrome.runtime.lastError; res(); }));
 }
 
 chrome.downloads.onCreated.addListener(async (item) => {
-  const c = await cfg();
-  if (!c.intercept || !c.token) return;
+  const c = await chrome.storage.local.get(DEFAULTS);
+  if (!c.intercept) return;
   const url = item.finalUrl || item.url;
-  if (!/^https?:/i.test(url)) return;
+  if (!/^https?:/i.test(url)) return; // blob:, data:, file: tetap dikerjakan browser
+  if (bypass.has(url) || bypass.has(item.url)) return;
+  if (!(await appAlive(c))) return; // aplikasi mati: biarkan browser mengunduh
+
+  // 1) hentikan unduhan browser SEKARANG, sebelum bicara dengan aplikasi (mencegah unduhan ganda)
+  await stopBrowserDownload(item.id);
+
+  // 2) serahkan ke aplikasi
+  let ok = false;
   try {
-    const ok = await send({
-      url,
-      referer: item.referrer || null,
-      cookies: await cookieHeader(url)
-    });
-    if (ok) {
-      chrome.downloads.cancel(item.id, () => chrome.downloads.erase({ id: item.id }));
-    }
+    ok = await send({ url, referer: item.referrer || null, cookies: await cookieHeader(url) });
   } catch (e) {
-    // Aplikasi tidak berjalan: biarkan browser mengunduh seperti biasa.
+    ok = false;
+  }
+
+  // 3) gagal? kembalikan ke browser supaya unduhan tidak hilang
+  if (!ok) {
+    bypass.set(url, Date.now());
+    bypass.set(item.url, Date.now());
+    setTimeout(() => { bypass.delete(url); bypass.delete(item.url); }, 30000);
+    chrome.downloads.download({ url: item.url });
+  }
+});
+
+chrome.runtime.onMessage.addListener((m, _s, reply) => {
+  if (m && m.type === 'pair') {
+    cfg().then((c) => reply({ ok: !!c.token }));
+    return true;
   }
 });
 
@@ -71,6 +121,6 @@ chrome.contextMenus.onClicked.addListener(async (info, tab) => {
   try {
     await send({ url, referer: tab && tab.url ? tab.url : null, cookies: await cookieHeader(url) });
   } catch (e) {
-    console.warn('Smart Download Manager tidak berjalan atau token salah.', e);
+    console.warn('Smart Download Manager tidak berjalan.', e);
   }
 });

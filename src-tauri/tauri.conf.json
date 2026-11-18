@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Smart Download Manager",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "identifier": "com.rama.smartdownloadmanager",
   "build": {
     "frontendDist": "../src"
@@ -14,7 +14,7 @@
         "title": "Smart Download Manager",
         "width": 1280,
         "height": 820,
-        "minWidth": 980,
+        "minWidth": 1000,
         "minHeight": 600,
         "decorations": false,
         "center": true
@@ -28,6 +28,11 @@
     "active": true,
     "targets": ["nsis"],
     "publisher": "Rama",
+    "windows": {
+      "nsis": {
+        "installMode": "perMachine"
+      }
+    },
     "shortDescription": "Download manager multi-koneksi dengan resume dan integrasi browser",
     "icon": [
       "icons/32x32.png",

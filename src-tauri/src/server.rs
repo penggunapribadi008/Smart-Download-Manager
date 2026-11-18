@@ -68,6 +68,14 @@ fn handle(core: &Arc<Core>, app: &AppHandle, mut req: Request) {
         return;
     }
 
+    // Pairing otomatis: ekstensi meminta token dari aplikasi yang sedang berjalan.
+    // Hanya asal ekstensi (atau tanpa Origin) yang bisa sampai di sini; halaman web sudah ditolak di atas.
+    if method == Method::Get && path == "/pair" {
+        let body = format!("{{\"token\":\"{}\"}}", core.token);
+        let _ = req.respond(json(200, &body));
+        return;
+    }
+
     if method == Method::Post && path == "/download" {
         if token != core.token {
             let _ = req.respond(json(401, "{\"error\":\"token salah\"}"));
@@ -77,8 +85,19 @@ fn handle(core: &Arc<Core>, app: &AppHandle, mut req: Request) {
         let _ = req.as_reader().read_to_string(&mut body);
         match serde_json::from_str::<NewReq>(&body) {
             Ok(r) if r.url.starts_with("http://") || r.url.starts_with("https://") => {
-                *core.pending.lock().unwrap() = Some(r);
-                crate::open_new_window(app);
+                // Buang permintaan yang sama dalam 5 detik (mencegah dialog/unduhan ganda)
+                let dup = {
+                    let mut last = core.last_req.lock().unwrap();
+                    let is_dup = matches!(&*last, Some((u, t)) if *u == r.url && t.elapsed() < std::time::Duration::from_secs(5));
+                    if !is_dup {
+                        *last = Some((r.url.clone(), std::time::Instant::now()));
+                    }
+                    is_dup
+                };
+                if !dup {
+                    *core.pending.lock().unwrap() = Some(r);
+                    crate::open_new_window(app);
+                }
                 let _ = req.respond(json(200, "{\"ok\":true}"));
             }
             _ => {

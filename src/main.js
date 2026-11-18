@@ -8,9 +8,9 @@ let lastKey = '';
 
 const STATUS = {
   running: ['Berjalan', 'run'],
-  paused: ['Dijeda', ''],
+  paused: ['Dijeda', 'warn'],
   queued: ['Antrian', ''],
-  done: ['Selesai', ''],
+  done: ['Selesai', 'ok'],
   error: ['Gagal', 'bad']
 };
 const TITLES = { all: 'Semua unduhan', running: 'Sedang berjalan', done: 'Unduhan selesai', queued: 'Antrian' };
@@ -26,6 +26,7 @@ $('#wmin').onclick = () => invoke('win_minimize');
 $('#wmax').onclick = () => invoke('win_toggle_max');
 $('#wx').onclick = () => invoke('win_close');
 
+const targets = () => items.filter((i) => sel.has(i.id));
 const view = () =>
   items.filter(
     (i) =>
@@ -37,7 +38,7 @@ const view = () =>
 function drawSide() {
   const c = (f) => items.filter(f).length;
   const nav = (k, v, label, icon, count, on) =>
-    `<button class="nav ${on ? 'on' : ''}" data-k="${k}" data-v="${v}">${ic(icon)}<span>${label}</span><span class="n">${count}</span></button>`;
+    `<button class="nav ${on ? 'on' : ''}" data-k="${k}" data-v="${esc(v)}">${ic(icon)}<span>${esc(label)}</span><span class="n">${count}</span></button>`;
   const total = items.filter((i) => i.status === 'done').reduce((a, i) => a + i.size, 0);
   $('#side').innerHTML =
     '<div class="sec">PUSTAKA</div>' +
@@ -45,15 +46,9 @@ function drawSide() {
     nav('lib', 'running', 'Berjalan', 'download', c((i) => i.status === 'running'), lib === 'running') +
     nav('lib', 'done', 'Selesai', 'check', c((i) => i.status === 'done'), lib === 'done') +
     nav('lib', 'queued', 'Antrian', 'clock', c((i) => i.status === 'queued'), lib === 'queued') +
-    '<div class="sec" style="margin-top:20px">KATEGORI</div>' +
+    '<div class="sec gap">KATEGORI</div>' +
     getCats().map(([k, l, icon]) => nav('kind', k, l, icon, c((i) => i.category === k), kind === k)).join('') +
-    `<div class="store"><b>${ic('folder')}Total terunduh</b><span class="mu">${fmtSize(total)}</span></div>`;
-}
-
-function drawTabs() {
-  $('#tabs').innerHTML = [['all', 'Semua'], ['running', 'Berjalan'], ['done', 'Selesai'], ['queued', 'Antrian']]
-    .map(([v, l]) => `<button class="tab ${lib === v && kind === 'all' ? 'on' : ''}" data-v="${v}">${l}</button>`)
-    .join('');
+    `<div class="store">${ic('folder')}<div><small>Total terunduh</small><b>${fmtSize(total)}</b></div></div>`;
 }
 
 // ikon asli file (untuk .exe/.msi yang sudah selesai) diambil dari Windows, disimpan sementara
@@ -67,39 +62,61 @@ function realIcon(i) {
   return iconCache.get(i.id);
 }
 
+const QUICK = {
+  running: ['pause', 'pause', 'Jeda'],
+  paused: ['resume', 'play', 'Lanjutkan'],
+  queued: ['resume', 'play', 'Mulai'],
+  error: ['resume', 'play', 'Coba lagi'],
+  done: ['folder', 'folder', 'Buka folder']
+};
+
 function row(i) {
   const [label, cls] = STATUS[i.status] || ['—', ''];
   const pct = i.size > 0 ? Math.min(100, (i.downloaded / i.size) * 100) : i.status === 'done' ? 100 : 0;
-  const eta = i.status === 'running' && i.speed > 0 && i.size > 0 ? fmtTime((i.size - i.downloaded) / i.speed) : '—';
-  const speed = i.status === 'running' ? fmtSpeed(i.speed) : '—';
-  const pcls = i.status === 'paused' ? 'paused' : i.status === 'error' ? 'err' : '';
+  const run = i.status === 'running';
+  const eta = run && i.speed > 0 && i.size > 0 ? fmtTime((i.size - i.downloaded) / i.speed) : '—';
+  const pcls = i.status === 'paused' ? 'paused' : i.status === 'error' ? 'err' : i.status === 'done' ? 'fin' : '';
   const tip = i.error ? ` title="${esc(i.error)}"` : '';
-  return `<div class="row ${sel.has(i.id) ? 'sel' : ''}" data-id="${i.id}">
-    <span><span class="cb">${sel.has(i.id) ? ic('check') : ''}</span></span>
-    <span class="nm"><span class="tile">${iconHtml(i, realIcon(i))}</span><span class="t" title="${esc(i.filename)}">${esc(i.filename)}</span></span>
-    <span class="mu">${fmtSize(i.size)}</span>
-    <span class="pg ${pcls}"><span class="track"><i style="width:${pct}%"></i></span>${Math.round(pct)}%</span>
-    <span>${speed}</span>
-    <span class="mu">${eta}</span>
+  const q = QUICK[i.status];
+  const on = sel.has(i.id);
+  return `<div class="row ${on ? 'sel' : ''}" data-id="${i.id}">
+    <span><span class="cb">${on ? ic('check') : ''}</span></span>
+    <span class="nm"><span class="tile">${iconHtml(i, realIcon(i))}</span><span class="t"><b title="${esc(i.filename)}">${esc(i.filename)}</b><small>${esc(host(i.url) || '—')} · ${esc(findCat(i.category)[1])}</small></span></span>
+    <span class="mu2">${fmtSize(i.size)}</span>
+    <span class="pg ${pcls}"><span class="track"><i style="width:${pct}%"></i></span><em>${Math.round(pct)}%</em></span>
+    <span class="${run ? '' : 'dim'}">${run ? fmtSpeed(i.speed) : '—'}</span>
+    <span class="${run ? 'mu2' : 'dim'}">${eta}</span>
     <span><span class="st ${cls}"${tip}>${label}</span></span>
-    <span><button class="more" data-more="${i.id}">${ic('more')}</button></span>
+    <span class="ra">${q ? `<button class="ib" data-q="${q[0]}" data-id="${i.id}" title="${q[2]}">${ic(q[1])}</button>` : ''}<button class="ib more" data-more="${i.id}" title="Lainnya">${ic('more')}</button></span>
   </div>`;
 }
 
 function drawRows() {
   const v = view();
   $('#cnt').textContent = v.length + ' file';
+  const allOn = v.length > 0 && v.every((i) => sel.has(i.id));
   $('#tbl').innerHTML =
-    '<div class="row h"><span></span><span>NAMA FILE</span><span>UKURAN</span><span>PROGRES</span><span>KECEPATAN</span><span>ETA</span><span>STATUS</span><span></span></div>' +
-    (v.length ? v.map(row).join('') : '<div class="empty">Belum ada unduhan di sini.<br>Klik <b>Tambah URL</b> atau unduh lewat ekstensi browser.</div>');
+    `<div class="row h"><span><span class="cb ${allOn ? 'on' : ''}" data-all="1">${allOn ? ic('check') : ''}</span></span><span>NAMA FILE</span><span>UKURAN</span><span>PROGRES</span><span>KECEPATAN</span><span>ETA</span><span>STATUS</span><span></span></div>` +
+    (v.length
+      ? v.map(row).join('')
+      : `<div class="empty"><div class="eic">${ic('download')}</div><b>Belum ada unduhan di sini</b><span>Klik tombol <b style="display:inline;font-size:inherit">+</b> di kiri atas, tempel tautan,<br>atau unduh langsung lewat ekstensi browser.</span></div>`);
 }
 
 function drawFoot() {
   const run = items.filter((i) => i.status === 'running');
   $('#sp').textContent = fmtSpeed(run.reduce((a, i) => a + i.speed, 0));
-  $('#act').textContent = run.length + ' unduhan aktif';
-  const lim = settings.speed_limit ? 'Batas kecepatan: ' + (settings.speed_kbps >= 1024 ? nf(settings.speed_kbps / 1024, settings.speed_kbps % 1024 ? 1 : 0) + ' MB/s' : settings.speed_kbps + ' KB/s') + '   ·   ' : '';
-  $('#port').textContent = lim + 'Ekstensi browser: port ' + settings.port;
+  $('#act').textContent = run.length ? run.length + ' unduhan aktif' : 'Tidak ada unduhan aktif';
+  $('#lim').textContent = settings.speed_limit
+    ? 'Batas kecepatan: ' + (settings.speed_kbps >= 1024 ? nf(settings.speed_kbps / 1024, settings.speed_kbps % 1024 ? 1 : 0) + ' MB/s' : settings.speed_kbps + ' KB/s')
+    : '';
+}
+
+function drawBar() {
+  const t = targets();
+  $('#pa').disabled = !t.some((i) => i.status === 'running');
+  $('#re').disabled = !t.some((i) => ['paused', 'queued', 'error'].includes(i.status));
+  $('#de').disabled = t.length === 0;
+  $('#selinfo').textContent = t.length ? t.length + ' dipilih' : '';
 }
 
 function draw(force) {
@@ -108,9 +125,9 @@ function draw(force) {
   lastKey = key;
   const scroll = $('#tbl').scrollTop;
   drawSide();
-  drawTabs();
   drawRows();
   drawFoot();
+  drawBar();
   $('#ttl').textContent = kind !== 'all' ? findCat(kind)[1] || 'Unduhan' : TITLES[lib];
   $('#tbl').scrollTop = scroll;
 }
@@ -122,12 +139,21 @@ $('#side').onclick = (e) => {
   if (b.dataset.k === 'lib') { lib = b.dataset.v; kind = 'all'; } else { kind = b.dataset.v; lib = 'all'; }
   draw();
 };
-$('#tabs').onclick = (e) => {
-  const b = e.target.closest('.tab');
-  if (!b) return;
-  lib = b.dataset.v; kind = 'all'; draw();
-};
 $('#tbl').onclick = (e) => {
+  if (e.target.closest('[data-all]')) {
+    const v = view();
+    const allOn = v.length > 0 && v.every((i) => sel.has(i.id));
+    v.forEach((i) => (allOn ? sel.delete(i.id) : sel.add(i.id)));
+    draw();
+    return;
+  }
+  const qa = e.target.closest('[data-q]');
+  if (qa) {
+    const id = qa.dataset.id;
+    const act = qa.dataset.q;
+    invoke(act === 'pause' ? 'pause_download' : act === 'resume' ? 'resume_download' : 'open_folder', { id });
+    return;
+  }
   const more = e.target.closest('.more');
   if (more) { showMenu(more.dataset.more, e.clientX, e.clientY); e.stopPropagation(); return; }
   const r = e.target.closest('.row[data-id]');
@@ -151,7 +177,6 @@ $('#tbl').oncontextmenu = (e) => {
 };
 $('#q').oninput = () => { q = $('#q').value.toLowerCase(); draw(); };
 
-const targets = () => items.filter((i) => sel.has(i.id));
 $('#add').onclick = () => invoke('open_new_dialog', { url: null });
 $('#set').onclick = () => invoke('open_settings');
 $('#pa').onclick = () => targets().filter((i) => i.status === 'running').forEach((i) => invoke('pause_download', { id: i.id }));

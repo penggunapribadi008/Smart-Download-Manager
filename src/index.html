@@ -15,6 +15,7 @@
     <div class="wc">
       <button id="th" title="Ganti tema"></button>
       <button id="set" title="Pengaturan"><span data-i="settings"></span></button>
+      <span class="gap"></span>
       <button id="wmin" title="Minimize"></button>
       <button id="wmax" title="Maksimalkan"></button>
       <button id="wx" class="x" title="Tutup ke tray"></button>
@@ -22,27 +23,28 @@
   </div>
   <div class="tb">
     <button class="btn pri" id="add" title="Tambah URL (Ctrl+N)"><span data-i="plus"></span></button>
-    <span class="vs"></span>
-    <button class="btn" id="pa" title="Jeda"><span data-i="pause"></span></button>
-    <button class="btn" id="re" title="Lanjutkan"><span data-i="play"></span></button>
-    <button class="btn" id="de" title="Hapus (Del)"><span data-i="trash"></span></button>
+    <div class="seg">
+      <button class="btn" id="pa" title="Jeda" disabled><span data-i="pause"></span></button>
+      <button class="btn" id="re" title="Lanjutkan" disabled><span data-i="play"></span></button>
+      <button class="btn" id="de" title="Hapus (Del)" disabled><span data-i="trash"></span></button>
+    </div>
+    <span class="selinfo" id="selinfo"></span>
     <span class="sp"></span>
-    <label class="search"><span data-i="search"></span><input id="q" placeholder="Cari nama file atau URL..."></label>
+    <label class="search"><span data-i="search"></span><input id="q" placeholder="Cari nama file atau URL (Ctrl+K)"></label>
   </div>
   <div class="main">
     <aside class="side" id="side"></aside>
     <section class="list">
       <div class="hd"><h1 id="ttl">Semua unduhan</h1><span class="chip" id="cnt"></span></div>
-      <div class="desc">Semua file Anda, dalam satu tempat.</div>
-      <div class="tabs" id="tabs"></div>
       <div class="tbl" id="tbl"></div>
     </section>
   </div>
   <div class="foot">
-    <span data-i="download" style="color:var(--acc)"></span><b id="sp">0,0 MB/s</b><span>Total kecepatan</span>
-    <span id="act" style="margin-left:60px"></span>
+    <span class="fi"><span data-i="download" style="color:var(--acc)"></span><b id="sp">0 B/s</b></span>
+    <span class="fd"></span>
+    <span id="act"></span>
     <span class="sp"></span>
-    <span id="port"></span>
+    <span id="lim"></span>
   </div>
 </div>
 <script src="common.js"></script>

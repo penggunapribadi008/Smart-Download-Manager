@@ -114,6 +114,8 @@ pub struct Core {
     pub app: AppHandle,
     /// Slot waktu berikutnya untuk pembatas kecepatan global.
     pub slot: Mutex<std::time::Instant>,
+    /// Permintaan terakhir dari ekstensi (untuk membuang permintaan ganda).
+    pub last_req: Mutex<Option<(String, std::time::Instant)>>,
 }
 
 // ---------- util ----------
@@ -292,11 +294,20 @@ pub async fn probe(
 
 impl Core {
     pub fn new(app: &AppHandle) -> Arc<Core> {
-        let data_dir = app
-            .path()
-            .app_data_dir()
-            .unwrap_or_else(|_| PathBuf::from("."));
+        // Data aplikasi: %LOCALAPPDATA%\Smart Download Manager (bukan folder bernama identifier)
+        let data_dir = dirs::data_local_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("Smart Download Manager");
         let _ = std::fs::create_dir_all(&data_dir);
+        // Migrasi dari lokasi lama (versi sebelumnya) jika data baru belum ada
+        if let Ok(old) = app.path().app_data_dir() {
+            for f in ["settings.json", "downloads.json", "token.txt"] {
+                let (o, n) = (old.join(f), data_dir.join(f));
+                if o.exists() && !n.exists() {
+                    let _ = std::fs::copy(&o, &n);
+                }
+            }
+        }
         let settings: Settings = read_json(&data_dir.join("settings.json")).unwrap_or_default();
         let token = std::fs::read_to_string(data_dir.join("token.txt"))
             .ok()
@@ -339,6 +350,7 @@ impl Core {
             token,
             app: app.clone(),
             slot: Mutex::new(std::time::Instant::now()),
+            last_req: Mutex::new(None),
         })
     }
 
