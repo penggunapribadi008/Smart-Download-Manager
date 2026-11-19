@@ -28,6 +28,9 @@ const ICONS = {
   tray: '<path d="M12 4v9M8.5 9.5L12 13l3.5-3.5M4 17v3h16v-3"/>',
   link: '<path d="M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1 1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1-1"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  db: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+  kebab: '<circle cx="12" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.7" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.7" fill="currentColor" stroke="none"/>',
   chev: '<path d="M6 9l6 6 6-6"/>',
   more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
   copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>'
@@ -134,3 +137,40 @@ function toggleTheme() {
   localStorage.setItem('sdm-theme', getTheme() === 'dark' ? 'light' : 'dark');
   applyTheme();
 }
+
+
+// ---- dialog bawaan aplikasi (pengganti confirm/alert bawaan browser) ----
+function askBox({ title, text, ok = 'OK', cancel = 'Batal', danger = false, check = null, alertOnly = false }) {
+  return new Promise((resolve) => {
+    const ov = document.createElement('div');
+    ov.className = 'ov';
+    ov.innerHTML = `<div class="mcard sm" role="dialog">
+      <div class="mt">${esc(title)}</div>
+      <div class="mb">${esc(text).replace(/\n/g, '<br>')}</div>
+      ${check ? `<label class="mck"><input type="checkbox" id="mck"><span>${esc(check)}</span></label>` : ''}
+      <div class="mbtn">${alertOnly ? '' : `<button class="dbtn" data-r="0" type="button">${esc(cancel)}</button>`}<button class="dbtn ${danger ? 'danger' : 'pri'}" data-r="1" type="button">${esc(ok)}</button></div>
+    </div>`;
+    const finish = (r) => {
+      removeEventListener('keydown', key, true);
+      const checked = !!(ov.querySelector('#mck') && ov.querySelector('#mck').checked);
+      ov.remove();
+      resolve({ ok: r, checked });
+    };
+    function key(e) {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
+      else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); finish(true); }
+    }
+    ov.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) finish(b.dataset.r === '1');
+      else if (e.target === ov && !alertOnly) finish(false);
+    });
+    addEventListener('keydown', key, true);
+    document.body.appendChild(ov);
+    const first = ov.querySelector('[data-r="1"]');
+    if (first) first.focus();
+  });
+}
+const alertBox = (title, text) => askBox({ title, text, alertOnly: true });
+
+const copyText = (t) => { try { navigator.clipboard.writeText(t).catch(() => {}); } catch (e) {} };

@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.2.0 (pra-release 0.1.0, 0.1.1, 0.1.2 sudah terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.3.0 (pra-release sampai 0.2.0 sudah terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -42,6 +42,20 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   8. UI utama didesain ulang (sidebar, tabel dua baris dengan host, status pill, aksi cepat saat hover, pilih semua, tombol aktif sesuai pilihan, empty state, footer ringkas).
   9. Pemasangan 1 klik hanya mungkin lewat toko ekstensi. Paket siap unggah + panduan: folder `extension-store/`. Setelah terbit isi `CHROME_STORE_URL`/`EDGE_STORE_URL` di `main.rs`.
   10. Unduhan ganda: ekstensi kini membatalkan unduhan browser lebih dulu (sebelum bicara ke app) dan mengembalikannya ke browser hanya jika app gagal; server membuang permintaan URL sama dalam 5 detik.
+
+- 2026-11-19 (v0.3.0): dua belas perbaikan dari Rama (Cargo check Rust lolos di Linux dengan Rust 1.91; kode khusus Windows belum bisa dikompilasi di sandbox):
+  1. Dialog hapus kini dialog bawaan aplikasi (`askBox`/`alertBox` di common.js) dengan kotak centang "Hapus juga file dari disk"; tidak ada lagi pop-up "tauri.localhost says".
+  2-3. Unduhan baru tidak tampil + daftar yang dihapus muncul lagi: dugaan penyebab = ada 2 proses aplikasi (tidak ada single instance; jendela ditutup ke tray lalu exe dibuka lagi). Diperbaiki dengan `tauri-plugin-single-instance`. Jendela utama juga sinkron ulang saat difokuskan. Sebelum menguji, tutup semua proses lama lewat Task Manager.
+  4. Klik biasa tidak memilih. Ctrl+klik memilih (Shift+klik rentang, Ctrl+A semua, Esc batal). Klik dua kali = buka file.
+  5. Kotak "Tutup jendela setelah selesai" dihapus; dialog progres selalu berubah jadi tampilan selesai.
+  6. Unduhan ganda: ekstensi menandai URL yang sudah diserahkan ke aplikasi (15 dtk), membatalkan salinan dari browser, mengabaikan unduhan buatan ekstensi sendiri, dan ada jaring pengaman `downloads.onChanged`. Jika masih ganda: hapus semua salinan lama ekstensi di halaman ekstensi browser (path berbeda = ekstensi berbeda) lalu pasang sekali saja.
+  7. Open folder/file: jika file atau folder sudah dipindahkan/dihapus, muncul peringatan (perintah Rust kini mengembalikan error).
+  8. Ctrl+klik memilih baris; baris terpilih menampilkan ikon sampah untuk hapus massal; tombol jeda/lanjut tanpa pilihan berlaku untuk semua.
+  9. Tombol Buka folder di dialog selesai kini menunggu hasil perintah dulu baru menutup (sebelumnya jendela tertutup sebelum perintah terkirim sehingga folder tidak terbuka).
+  10. Folder sementara bawaan: `%APPDATA%\Smart Download Manager\Temp` (file `<id>.part`, dipindah saat selesai). Folder lama `com.rama.smartdownloadmanager` dihapus otomatis setelah datanya disalin.
+  11. UI utama mengikuti gambar referensi Rama (sidebar "PUSAT", item aktif biru penuh, tabel tanpa kotak centang, tombol bulat tambah/lanjut/jeda/hapus di kanan judul, status berikon). Ikon aplikasi baru: kotak biru dengan panah unduh. Tombol tema pindah ke Pengaturan > Umum.
+  12. Pengaturan > Browser: tombol "Buka folder ekstensi" (selalu menulis versi terbaru ke `%LOCALAPPDATA%\Smart Download Manager\extension`).
+  Belum dikerjakan: porting ke Rust murni (iced) — butuh proyek terpisah, belum dimulai.
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

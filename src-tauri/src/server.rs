@@ -2,7 +2,7 @@
 //! hanya menerima Origin ekstensi, dan permintaan unduhan wajib membawa token.
 
 use crate::engine::{Core, NewReq};
-use std::io::{Cursor, Read};
+use std::io::Cursor;
 use std::sync::Arc;
 use tauri::AppHandle;
 use tiny_http::{Header, Method, Request, Response, Server};

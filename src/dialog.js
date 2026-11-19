@@ -63,13 +63,14 @@ async function initNew() {
     const h = open ? Math.max(320, 34 + 187 + Math.min(getCats().length, 8) * 26 + 16) : 320;
     if (h !== curH) { curH = h; invoke('win_resize', { w: 560, h }); }
   }
-  catsBox.onclick = (e) => {
+  catsBox.onclick = async (e) => {
     e.stopPropagation();
     if (e.target.closest('#selb')) { dropState(!$('#dd').classList.contains('open')); return; }
     const del = e.target.closest('[data-del]');
     if (del) {
       const k = del.closest('.opt').dataset.k;
-      if (confirm('Hapus kategori "' + findCat(k)[1] + '"?\n\nFile yang sudah diunduh tidak ikut terhapus.')) {
+      const r = await askBox({ title: 'Hapus kategori "' + findCat(k)[1] + '"?', text: 'File yang sudah diunduh tidak ikut terhapus.', ok: 'Hapus', danger: true });
+      if (r.ok) {
         removeCustomCat(k);
         dropState(false);
         if (category === k) { manualDir = false; setCategory('document'); } else paintCat();
@@ -209,16 +210,12 @@ async function initProgress() {
     <div class="stat" style="position:absolute;left:386px;top:106px"><b id="s3">00:00</b><span>Waktu berjalan</span></div>
     <div class="segs" id="segs" style="top:148px"></div>
     <div class="sep" style="top:174px"></div>
-    <label class="ck" style="top:192px"><input type="checkbox" id="auto"><span>Tutup jendela setelah selesai</span></label>
     <button class="dbtn pri" id="b1" style="left:376px;top:186px;width:88px">Jeda</button>
     <button class="dbtn" id="b2" style="left:470px;top:186px;width:76px">Batal</button>
   </div>`;
   $('#cx').onclick = closeWin;
   $('#bmin').onclick = () => invoke('win_minimize');
   $('#btray').onclick = () => invoke('win_hide');
-  const auto = $('#auto');
-  auto.checked = localStorage.getItem('sdm-autoclose') !== '0';
-  auto.onchange = () => localStorage.setItem('sdm-autoclose', auto.checked ? '1' : '0');
 
   let d = null, elapsed = 0, lastTs = Date.now(), finished = false;
 
@@ -248,22 +245,23 @@ async function initProgress() {
     const b1 = $('#b1'), b2 = $('#b2');
     if (d.status === 'done') {
       b1.textContent = 'Buka file'; b2.textContent = 'Tutup';
-      b1.onclick = () => { invoke('open_file', { id: ID }); closeWin(); };
+      b1.onclick = async () => { try { await invoke('open_file', { id: ID }); closeWin(); } catch (e) { await alertBox('Tidak bisa dibuka', String(e)); } };
       b2.onclick = closeWin;
     } else {
       b1.textContent = d.status === 'running' ? 'Jeda' : 'Lanjutkan';
       b1.onclick = () => invoke(d.status === 'running' ? 'pause_download' : 'resume_download', { id: ID });
       b2.textContent = 'Batal';
       b2.onclick = async () => {
-        if (!confirm('Batalkan unduhan ini dan hapus file sementaranya?')) return;
+        const r = await askBox({ title: 'Batalkan unduhan?', text: 'Unduhan dihentikan dan file sementaranya dihapus.', ok: 'Batalkan unduhan', cancel: 'Lanjutkan', danger: true });
+        if (!r.ok) return;
         await invoke('remove_download', { id: ID, deleteFile: true });
         closeWin();
       };
     }
     if (d.status === 'done' && !finished) {
       finished = true;
-      if (auto.checked) { invoke('open_done', { id: ID }); setTimeout(closeWin, 150); }
-      else { invoke('win_resize', { w: 520, h: 190 }); buildDone(d); }
+      invoke('win_resize', { w: 520, h: 190 });
+      buildDone(d);
     }
   }
   listen('downloads', (e) => {
@@ -293,8 +291,11 @@ function buildDone(d) {
   $('#loc').textContent = d.dir;
   $('#loc').title = d.dir;
   $('#cx').onclick = closeWin;
-  $('#bf').onclick = () => { invoke('open_folder', { id: d.id }); closeWin(); };
-  $('#bo').onclick = () => { invoke('open_file', { id: d.id }); closeWin(); };
+  const openIt = (cmd) => async () => {
+    try { await invoke(cmd, { id: d.id }); closeWin(); } catch (e) { await alertBox('Tidak bisa dibuka', String(e)); }
+  };
+  $('#bf').onclick = openIt('open_folder');
+  $('#bo').onclick = openIt('open_file');
 }
 
 /* ================= Unduhan selesai ================= */
@@ -319,6 +320,7 @@ async function initSettings() {
         <div class="card">
           <div class="srow"><div class="sl"><b>Tutup jendela utama ke tray</b><small>Aplikasi tetap berjalan di latar belakang agar unduhan dari browser tetap tertangkap.</small></div>${onoff('tray', s.close_to_tray)}</div>
           <div class="srow"><div class="sl"><b>Tampilkan jendela Unduhan selesai</b></div>${onoff('showdone', s.show_done_window)}</div>
+          <div class="srow"><div class="sl"><b>Mode gelap</b><small>Langsung diterapkan ke semua jendela.</small></div>${onoff('dark', getTheme() === 'dark')}</div>
         </div>
       </div>
       <div class="pane" data-p="unduhan">
@@ -337,8 +339,9 @@ async function initSettings() {
       <div class="pane" data-p="folder">
         <div class="sh">FOLDER SEMENTARA</div>
         <div class="card">
-          <div class="srow"><div class="sl"><b>Simpan sementara di</b><small>File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Kosong = langsung ke folder tujuan.</small></div></div>
-          <div class="srow"><div class="field" style="flex:1;width:auto"><input id="tmp" spellcheck="false" placeholder="Belum diatur"></div><button class="mini" id="tmppick" type="button">Browse…</button><button class="mini" id="tmpclr" type="button">Kosongkan</button></div>
+          <div class="srow"><div class="sl"><b>Simpan sementara di</b><small>File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Kosong = folder bawaan.</small></div></div>
+          <div class="srow"><div class="field" style="flex:1;width:auto"><input id="tmp" spellcheck="false" placeholder="Folder bawaan"></div><button class="mini" id="tmppick" type="button">Browse…</button><button class="mini" id="tmpclr" type="button">Bawaan</button></div>
+          <div class="pathbox" id="tmpdef"></div>
         </div>
         <div class="note">Folder tujuan tiap kategori diatur dari dialog Unduhan baru: pilih kategori, atau klik + untuk membuat kategori sendiri.</div>
       </div>
@@ -346,6 +349,7 @@ async function initSettings() {
         <div class="card">
           <div class="srow"><div class="sl"><b>Pasang ekstensi browser</b><small>Unduhan di browser otomatis dialihkan ke aplikasi ini.</small></div>
             <div class="brs"><button class="mini" data-b="chrome" type="button">Chrome</button><button class="mini" data-b="edge" type="button">Edge</button><button class="mini" data-b="brave" type="button">Brave</button></div></div>
+          <div class="srow"><div class="sl"><b>Folder ekstensi</b><small>Folder yang dipilih di Muat yang belum dikemas. Selalu berisi versi terbaru.</small></div><button class="mini" id="extdir" type="button">Buka folder ekstensi</button></div>
         </div>
         <div class="note box" id="extmsg">Klik salah satu browser. Aplikasi menyiapkan ekstensi dan langsung membuka halaman ekstensi browser tersebut. Pairing berjalan otomatis, tidak perlu token.</div>
       </div>
@@ -381,6 +385,16 @@ async function initSettings() {
     if (p) $('#tmp').value = p;
   };
   $('#tmpclr').onclick = () => { $('#tmp').value = ''; };
+  invoke('default_temp_dir').then((p) => { $('#tmpdef').textContent = 'Folder bawaan: ' + p; }).catch(() => {});
+  $('#dark').onchange = () => { localStorage.setItem('sdm-theme', $('#dark').checked ? 'dark' : 'light'); applyTheme(); };
+  $('#extdir').onclick = async () => {
+    const box = $('#extmsg');
+    try {
+      const dir = await invoke('open_extension_folder');
+      copyText(dir);
+      box.innerHTML = 'Folder ekstensi dibuka di Explorer (path juga sudah disalin): <br>' + esc(dir);
+    } catch (e) { box.textContent = String(e); }
+  };
   document.querySelectorAll('[data-b]').forEach((b) => {
     b.onclick = async () => {
       const box = $('#extmsg');
@@ -389,8 +403,8 @@ async function initSettings() {
         if (r === 'store') {
           box.textContent = 'Halaman ekstensi dibuka di browser. Klik Tambahkan, selesai.';
         } else {
-          navigator.clipboard && navigator.clipboard.writeText(r);
-          box.innerHTML = 'Halaman ekstensi browser dibuka. Di sana: <b>1)</b> nyalakan Mode pengembang, <b>2)</b> klik Muat yang belum dikemas, <b>3)</b> tempel folder (Ctrl+V, sudah disalin): <br>' + esc(r);
+          copyText(r);
+          box.innerHTML = 'Halaman ekstensi browser dibuka. Di sana: <b>1)</b> nyalakan Mode pengembang, <b>2)</b> klik Muat yang belum dikemas, <b>3)</b> pilih folder ekstensi (tombol Buka folder ekstensi di atas, atau tempel dengan Ctrl+V): <br>' + esc(r);
         }
       } catch (e) { box.textContent = String(e); }
     };

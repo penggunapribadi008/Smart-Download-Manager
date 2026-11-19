@@ -29,7 +29,7 @@ npm run build    # buat installer
 
 Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi dan membuka halaman ekstensi browser.
 Di sana nyalakan **Mode pengembang**, klik **Muat yang belum dikemas**, lalu tempel folder yang sudah disalin ke clipboard.
-Pairing berjalan otomatis (tidak ada token yang perlu disalin).
+Tombol **Buka folder ekstensi** membuka folder yang perlu dipilih. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
 
 Pemasangan 1 klik hanya bisa lewat toko ekstensi (Chrome Web Store / Edge Add-ons). Lihat `extension-store/PUBLIKASI.md`.
 Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src-tauri/src/main.rs`; tombolnya otomatis membuka halaman toko.

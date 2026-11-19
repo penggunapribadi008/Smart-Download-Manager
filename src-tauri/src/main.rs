@@ -4,7 +4,7 @@ mod engine;
 mod server;
 
 use engine::{Core, Download, NewReq, ProbeInfo, Settings};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -177,17 +177,42 @@ async fn remove_download(
 }
 
 #[tauri::command]
-fn open_file(core: State<'_, Arc<Core>>, id: String) {
-    if let Some(d) = core.get(&id) {
-        open_path(&PathBuf::from(&d.dir).join(&d.filename), false);
+fn open_file(core: State<'_, Arc<Core>>, id: String) -> Result<(), String> {
+    let d = core.get(&id).ok_or("Unduhan tidak ditemukan.")?;
+    let p = PathBuf::from(&d.dir).join(&d.filename);
+    if !p.exists() {
+        return Err(if Path::new(&d.dir).exists() {
+            "File sudah dipindahkan atau dihapus dari folder ini.".to_string()
+        } else {
+            "Folder tujuan sudah dipindahkan atau dihapus.".to_string()
+        });
     }
+    open_path(&p, false);
+    Ok(())
 }
 
 #[tauri::command]
-fn open_folder(core: State<'_, Arc<Core>>, id: String) {
-    if let Some(d) = core.get(&id) {
-        open_path(&PathBuf::from(&d.dir).join(&d.filename), true);
+fn open_folder(core: State<'_, Arc<Core>>, id: String) -> Result<(), String> {
+    let d = core.get(&id).ok_or("Unduhan tidak ditemukan.")?;
+    let dir = PathBuf::from(&d.dir);
+    let p = dir.join(&d.filename);
+    if !dir.exists() {
+        return Err("Folder tujuan sudah dipindahkan atau dihapus.".to_string());
     }
+    if d.status == "done" {
+        if !p.exists() {
+            return Err("File sudah dipindahkan atau dihapus dari folder ini.".to_string());
+        }
+        open_path(&p, true);
+    } else {
+        open_path(&dir, false);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn default_temp_dir() -> String {
+    engine::default_temp_dir().to_string_lossy().to_string()
 }
 
 #[tauri::command]
@@ -356,6 +381,24 @@ fn open_in_browser(exe: &str, url: &str) {
     }
 }
 
+/// Tulis berkas ekstensi ke folder data aplikasi dan kembalikan path-nya.
+fn prepare_ext(core: &Core) -> Result<PathBuf, String> {
+    let dir = core.data_dir.join("extension");
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    for (name, bytes) in ext_files() {
+        std::fs::write(dir.join(name), bytes).map_err(|e| format!("Gagal menulis {}: {}", name, e))?;
+    }
+    Ok(dir)
+}
+
+/// Buka folder ekstensi di Explorer (selalu berisi versi terbaru), supaya pengguna tidak perlu mencarinya.
+#[tauri::command]
+fn open_extension_folder(core: State<'_, Arc<Core>>) -> Result<String, String> {
+    let dir = prepare_ext(&core)?;
+    open_path(&dir, false);
+    Ok(dir.to_string_lossy().to_string())
+}
+
 /// Pasang ekstensi: buka halaman toko jika sudah ada (1 klik), kalau belum siapkan folder ekstensi
 /// dan buka halaman ekstensi browser. Pairing token berjalan otomatis lewat server lokal.
 #[tauri::command]
@@ -374,11 +417,7 @@ fn install_extension(core: State<'_, Arc<Core>>, browser: String) -> Result<Stri
         open_in_browser(exe, store);
         return Ok("store".to_string());
     }
-    let dir = core.data_dir.join("extension");
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    for (name, bytes) in ext_files() {
-        std::fs::write(dir.join(name), bytes).map_err(|e| format!("Gagal menulis {}: {}", name, e))?;
-    }
+    let dir = prepare_ext(&core)?;
     let page = match browser.as_str() {
         "edge" => "edge://extensions",
         "brave" => "brave://extensions",
@@ -487,6 +526,10 @@ fn main() {
         std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &p);
     }
     tauri::Builder::default()
+        // Satu proses saja: membuka ulang aplikasi hanya menampilkan jendela yang sudah ada.
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            show_main(app);
+        }))
         .setup(|app| {
             let handle = app.handle().clone();
             let core = Core::new(&handle);
@@ -525,6 +568,8 @@ fn main() {
             remove_download,
             open_file,
             open_folder,
+            default_temp_dir,
+            open_extension_folder,
             default_dir_for,
             category_for,
             file_icon,

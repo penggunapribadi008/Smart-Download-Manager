@@ -63,6 +63,14 @@ pub struct Settings {
     pub temp_dir: String,
 }
 
+/// Folder sementara bawaan: %APPDATA%\Smart Download Manager\Temp
+pub fn default_temp_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("Smart Download Manager")
+        .join("Temp")
+}
+
 fn default_kbps() -> u64 {
     1024
 }
@@ -301,10 +309,17 @@ impl Core {
         let _ = std::fs::create_dir_all(&data_dir);
         // Migrasi dari lokasi lama (versi sebelumnya) jika data baru belum ada
         if let Ok(old) = app.path().app_data_dir() {
-            for f in ["settings.json", "downloads.json", "token.txt"] {
-                let (o, n) = (old.join(f), data_dir.join(f));
-                if o.exists() && !n.exists() {
-                    let _ = std::fs::copy(&o, &n);
+            if old.exists() && old != data_dir {
+                let mut all_ok = true;
+                for f in ["settings.json", "downloads.json", "token.txt"] {
+                    let (o, n) = (old.join(f), data_dir.join(f));
+                    if o.exists() && !n.exists() && std::fs::copy(&o, &n).is_err() {
+                        all_ok = false;
+                    }
+                }
+                // folder lama (bernama identifier) dibersihkan setelah semua data tersalin
+                if all_ok {
+                    let _ = std::fs::remove_dir_all(&old);
                 }
             }
         }
@@ -511,12 +526,15 @@ impl Core {
         };
         if let Some(e) = entry {
             e.ctrl.store(CANCEL, Ordering::SeqCst);
-            if delete_file {
+            if delete_file || e.dl.tmp.is_some() {
                 tokio::time::sleep(Duration::from_millis(600)).await;
+            }
+            if delete_file {
                 let _ = tokio::fs::remove_file(Path::new(&e.dl.dir).join(&e.dl.filename)).await;
-                if let Some(t) = &e.dl.tmp {
-                    let _ = tokio::fs::remove_file(t).await;
-                }
+            }
+            // sisa file sementara (unduhan belum selesai) selalu dibersihkan
+            if let Some(t) = &e.dl.tmp {
+                let _ = tokio::fs::remove_file(t).await;
             }
         }
         self.persist();
@@ -670,12 +688,19 @@ async fn wait_slice(ctrl: &Arc<AtomicU8>, d: Duration) {
 
 async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
     // Pilih folder sementara hanya untuk unduhan yang belum punya progres.
-    let temp_dir = core.settings.lock().unwrap().temp_dir.trim().to_string();
+    let temp_dir = {
+        let t = core.settings.lock().unwrap().temp_dir.trim().to_string();
+        if t.is_empty() {
+            default_temp_dir()
+        } else {
+            PathBuf::from(t)
+        }
+    };
     {
         let mut m = core.map.lock().unwrap();
         if let Some(e) = m.get_mut(&id) {
-            if e.dl.tmp.is_none() && !temp_dir.is_empty() && !e.dl.segments.iter().any(|s| s.done > 0) {
-                e.dl.tmp = Some(PathBuf::from(&temp_dir).join(format!("{}.part", id)).to_string_lossy().to_string());
+            if e.dl.tmp.is_none() && !e.dl.segments.iter().any(|s| s.done > 0) {
+                e.dl.tmp = Some(temp_dir.join(format!("{}.part", id)).to_string_lossy().to_string());
             }
         }
     }

@@ -1,7 +1,12 @@
 // Mengalihkan unduhan browser ke Smart Download Manager lewat server lokal (127.0.0.1).
 const DEFAULTS = { port: 38597, token: '', intercept: true };
 const bypass = new Map(); // url -> waktu: unduhan yang sengaja dikembalikan ke browser
+const handled = new Map(); // url -> waktu: sudah diserahkan ke aplikasi, jangan diproses/diunduh lagi oleh browser
+const HANDLED_MS = 15000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const markHandled = (...urls) => urls.forEach((u) => u && handled.set(u, Date.now()));
+const unmarkHandled = (...urls) => urls.forEach((u) => u && handled.delete(u));
+const isHandled = (...urls) => urls.some((u) => u && handled.has(u) && Date.now() - handled.get(u) < HANDLED_MS);
 
 // Pairing otomatis: token diminta dari aplikasi yang sedang berjalan, tidak perlu disalin manual.
 async function cfg() {
@@ -73,10 +78,14 @@ async function stopBrowserDownload(id) {
 chrome.downloads.onCreated.addListener(async (item) => {
   const c = await chrome.storage.local.get(DEFAULTS);
   if (!c.intercept) return;
+  if (item.byExtensionId === chrome.runtime.id) return; // unduhan balik buatan ekstensi ini
   const url = item.finalUrl || item.url;
   if (!/^https?:/i.test(url)) return; // blob:, data:, file: tetap dikerjakan browser
   if (bypass.has(url) || bypass.has(item.url)) return;
+  // URL yang sama baru saja diserahkan ke aplikasi: hentikan salinan dari browser tanpa dialog baru
+  if (isHandled(url, item.url)) { await stopBrowserDownload(item.id); return; }
   if (!(await appAlive(c))) return; // aplikasi mati: biarkan browser mengunduh
+  markHandled(url, item.url);
 
   // 1) hentikan unduhan browser SEKARANG, sebelum bicara dengan aplikasi (mencegah unduhan ganda)
   await stopBrowserDownload(item.id);
@@ -91,11 +100,19 @@ chrome.downloads.onCreated.addListener(async (item) => {
 
   // 3) gagal? kembalikan ke browser supaya unduhan tidak hilang
   if (!ok) {
+    unmarkHandled(url, item.url);
     bypass.set(url, Date.now());
     bypass.set(item.url, Date.now());
     setTimeout(() => { bypass.delete(url); bypass.delete(item.url); }, 30000);
     chrome.downloads.download({ url: item.url });
   }
+});
+
+// Jaring pengaman: unduhan browser yang URL-nya sudah ada di aplikasi dihentikan lagi bila masih berjalan
+chrome.downloads.onChanged.addListener(async (delta) => {
+  if (!delta.state && !delta.filename && !delta.url) return;
+  const [it] = await chrome.downloads.search({ id: delta.id });
+  if (it && it.state === 'in_progress' && !bypass.has(it.url) && isHandled(it.finalUrl, it.url)) stopBrowserDownload(it.id);
 });
 
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
