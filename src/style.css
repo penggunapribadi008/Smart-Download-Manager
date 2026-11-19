@@ -229,3 +229,7 @@ body.dlg{background:var(--dlg);color:var(--dtext)}
 .ov .dbtn.pri{background:var(--acc);border-color:var(--acc);color:#fff}
 .ov .dbtn.danger{background:#e5484d;border-color:#e5484d;color:#fff}
 .ov .dbtn:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+
+body{-webkit-user-select:none;user-select:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+.row,.nav,.rb,.ib{-webkit-tap-highlight-color:transparent}

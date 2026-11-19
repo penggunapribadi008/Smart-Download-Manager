@@ -75,16 +75,17 @@ async function stopBrowserDownload(id) {
   await new Promise((res) => chrome.downloads.erase({ id }, () => { void chrome.runtime.lastError; res(); }));
 }
 
-chrome.downloads.onCreated.addListener(async (item) => {
+// Kembalikan true jika unduhan sudah diserahkan ke aplikasi (dan dibatalkan di browser).
+async function handleDownload(item) {
   const c = await chrome.storage.local.get(DEFAULTS);
-  if (!c.intercept) return;
-  if (item.byExtensionId === chrome.runtime.id) return; // unduhan balik buatan ekstensi ini
+  if (!c.intercept) return false;
+  if (item.byExtensionId === chrome.runtime.id) return false; // unduhan balik buatan ekstensi ini
   const url = item.finalUrl || item.url;
-  if (!/^https?:/i.test(url)) return; // blob:, data:, file: tetap dikerjakan browser
-  if (bypass.has(url) || bypass.has(item.url)) return;
+  if (!/^https?:/i.test(url)) return false; // blob:, data:, file: tetap dikerjakan browser
+  if (bypass.has(url) || bypass.has(item.url)) return false;
   // URL yang sama baru saja diserahkan ke aplikasi: hentikan salinan dari browser tanpa dialog baru
-  if (isHandled(url, item.url)) { await stopBrowserDownload(item.id); return; }
-  if (!(await appAlive(c))) return; // aplikasi mati: biarkan browser mengunduh
+  if (isHandled(url, item.url)) { await stopBrowserDownload(item.id); return true; }
+  if (!(await appAlive(c))) return false; // aplikasi mati: biarkan browser mengunduh
   markHandled(url, item.url);
 
   // 1) hentikan unduhan browser SEKARANG, sebelum bicara dengan aplikasi (mencegah unduhan ganda)
@@ -106,6 +107,23 @@ chrome.downloads.onCreated.addListener(async (item) => {
     setTimeout(() => { bypass.delete(url); bypass.delete(item.url); }, 30000);
     chrome.downloads.download({ url: item.url });
   }
+  return true;
+}
+
+// Keputusan diambil saat onCreated; onDeterminingFilename menahan browser (dan jendela "Save As")
+// sampai keputusan selesai. Jika dialihkan ke aplikasi, tidak ada jendela Save As yang muncul.
+const deciding = new Map();
+chrome.downloads.onCreated.addListener((item) => {
+  deciding.set(item.id, handleDownload(item).catch(() => false));
+});
+chrome.downloads.onDeterminingFilename.addListener((item, suggest) => {
+  const p = deciding.get(item.id);
+  if (!p) { suggest(); return false; }
+  p.then((intercepted) => {
+    deciding.delete(item.id);
+    if (!intercepted) suggest();
+  }).catch(() => suggest());
+  return true; // saran nama diberikan secara asinkron
 });
 
 // Jaring pengaman: unduhan browser yang URL-nya sudah ada di aplikasi dihentikan lagi bila masih berjalan

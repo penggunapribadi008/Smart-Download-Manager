@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.3.0 (pra-release sampai 0.2.0 sudah terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.3.1 (pra-release sampai 0.3.0 sudah terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -56,6 +56,11 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   11. UI utama mengikuti gambar referensi Rama (sidebar "PUSAT", item aktif biru penuh, tabel tanpa kotak centang, tombol bulat tambah/lanjut/jeda/hapus di kanan judul, status berikon). Ikon aplikasi baru: kotak biru dengan panah unduh. Tombol tema pindah ke Pengaturan > Umum.
   12. Pengaturan > Browser: tombol "Buka folder ekstensi" (selalu menulis versi terbaru ke `%LOCALAPPDATA%\Smart Download Manager\extension`).
   Belum dikerjakan: porting ke Rust murni (iced) — butuh proyek terpisah, belum dimulai.
+
+- 2026-11-19 (v0.3.1): temuan dari screenshot Rama:
+  1. Unduhan ganda: jendela "Save As" Chrome tetap muncul walau unduhan dibatalkan ekstensi (Chrome menampilkannya sebelum pembatalan sempat berlaku, karena opsi "Ask where to save each file" aktif). Perbaikan: ekstensi memakai `downloads.onDeterminingFilename` untuk menahan Chrome sampai keputusan dibuat; jika dialihkan ke aplikasi, Save As tidak pernah muncul. Perlu diuji Rama di browser (tidak bisa diuji di sandbox).
+  2. Dialog progres/selesai yang diminimalkan ke tray: klik ikon tray kini membuka dialog itu lebih dulu, bukan jendela utama. Saat unduhan selesai, dialog yang tersembunyi dimunculkan lagi (jika "Tampilkan jendela Unduhan selesai" aktif).
+  3. Teks di UI utama tidak lagi ter-blok saat diklik (`user-select:none`). Masih menunggu klarifikasi Rama soal "klik sekali jadi select" (di mana persisnya).
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

@@ -39,6 +39,20 @@ pub fn open_new_window(app: &AppHandle) {
     }
 }
 
+/// Tampilkan dialog (progres/selesai) yang disembunyikan ke tray. True jika ada.
+fn show_hidden_dialogs(app: &AppHandle) -> bool {
+    let mut any = false;
+    for (label, w) in app.webview_windows() {
+        if label != "main" && !w.is_visible().unwrap_or(true) {
+            let _ = w.show();
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            any = true;
+        }
+    }
+    any
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -55,13 +69,20 @@ pub fn on_done(app: &AppHandle, id: &str) {
         .lock()
         .unwrap()
         .show_done_window;
-    // Jika jendela progres masih ada, jendela itu yang menangani tampilan selesai.
-    if app
-        .get_webview_window(&format!("progress-{}", id))
-        .is_none()
-        && show
-    {
-        let _ = open_window(app, &format!("done-{}", id), "Unduhan selesai", 520.0, 190.0);
+    // Jika jendela progres masih ada, jendela itu yang menangani tampilan selesai
+    // (dimunculkan lagi bila sedang disembunyikan di tray).
+    match app.get_webview_window(&format!("progress-{}", id)) {
+        Some(w) => {
+            if show && !w.is_visible().unwrap_or(true) {
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+        }
+        None => {
+            if show {
+                let _ = open_window(app, &format!("done-{}", id), "Unduhan selesai", 520.0, 190.0);
+            }
+        }
     }
     let _ = app.emit("download-done", id.to_string());
 }
@@ -508,7 +529,10 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show_main(tray.app_handle());
+                // dialog yang diminimalkan ke tray dibuka lebih dulu; jendela utama hanya jika tidak ada
+                if !show_hidden_dialogs(tray.app_handle()) {
+                    show_main(tray.app_handle());
+                }
             }
         });
     if let Some(icon) = app.default_window_icon() {
