@@ -5,9 +5,10 @@ use crate::engine::{self, Core, RUN};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tauri::Emitter;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::Command;
@@ -19,7 +20,7 @@ const FFMPEG_URLS: [&str; 2] = [
 ];
 const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 
-#[derive(Serialize)]
+#[derive(Serialize, Clone)]
 pub struct MediaInfo {
     pub title: String,
     pub thumbnail: String,
@@ -288,6 +289,52 @@ pub async fn probe(
         heights,
         live: v.get("is_live").and_then(|b| b.as_bool()).unwrap_or(false),
     })
+}
+
+type InfoCell = Arc<tokio::sync::OnceCell<Result<MediaInfo, String>>>;
+static INFO_CACHE: OnceLock<Mutex<HashMap<String, (Instant, InfoCell)>>> = OnceLock::new();
+
+/// Baca info video lewat cache. Permintaan yang sama (mis. dari prefetch yang sedang berjalan)
+/// menunggu hasil yang sama, jadi yt-dlp tidak dijalankan dua kali.
+pub async fn probe_cached(
+    core: &Arc<Core>,
+    url: &str,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<MediaInfo, String> {
+    let cell: InfoCell = {
+        let mut m = INFO_CACHE.get_or_init(|| Mutex::new(HashMap::new())).lock().unwrap();
+        m.retain(|_, v| v.0.elapsed() < Duration::from_secs(600));
+        if m.len() >= 24 {
+            let oldest = m.iter().min_by_key(|(_, v)| v.0).map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                m.remove(&k);
+            }
+        }
+        m.entry(url.to_string())
+            .or_insert_with(|| (Instant::now(), Arc::new(tokio::sync::OnceCell::new())))
+            .1
+            .clone()
+    };
+    let r = cell.get_or_init(|| probe(core, url, referer, cookies)).await.clone();
+    if r.is_err() {
+        // kegagalan tidak disimpan: coba lagi saat diminta berikutnya
+        if let Some(m) = INFO_CACHE.get() {
+            m.lock().unwrap().remove(url);
+        }
+    }
+    r
+}
+
+/// Dipanggil ekstensi saat pengguna mengarahkan kursor ke tombol video: baca info di latar belakang
+/// supaya dialog Unduh video langsung siap. Dilewati bila alat (yt-dlp/ffmpeg) belum terpasang,
+/// agar tidak mengunduh ±100 MB hanya karena kursor lewat.
+pub async fn prefetch(core: Arc<Core>, url: String, referer: Option<String>, cookies: Option<String>) {
+    let bin = bin_dir(&core);
+    if !bin.join(exe("yt-dlp")).exists() || !bin.join(exe("ffmpeg")).exists() {
+        return;
+    }
+    let _ = probe_cached(&core, &url, referer, cookies).await;
 }
 
 /// Hapus sisa berkas sementara milik unduhan ini (<id>.*).

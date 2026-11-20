@@ -9,7 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::image::Image;
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 // ---------- jendela ----------
 
@@ -49,18 +50,87 @@ pub fn open_new_window(app: &AppHandle) {
     }
 }
 
+// ---------- tray khusus dialog unduhan ----------
+// Tray aplikasi ("main") hanya untuk jendela utama. Dialog progres/selesai yang diminimalkan
+// punya tray sendiri (ikon hijau) yang hanya ada selama masih ada dialog tersembunyi.
+
+const DLG_TRAY: &str = "dialogs";
+
+fn hidden_dialogs(app: &AppHandle, exclude: Option<&str>) -> Vec<WebviewWindow> {
+    app.webview_windows()
+        .into_iter()
+        .filter(|(label, w)| label != "main" && Some(label.as_str()) != exclude && !w.is_visible().unwrap_or(true))
+        .map(|(_, w)| w)
+        .collect()
+}
+
 /// Tampilkan dialog (progres/selesai) yang disembunyikan ke tray. True jika ada.
 fn show_hidden_dialogs(app: &AppHandle) -> bool {
-    let mut any = false;
-    for (label, w) in app.webview_windows() {
-        if label != "main" && !w.is_visible().unwrap_or(true) {
-            let _ = w.show();
-            let _ = w.unminimize();
-            let _ = w.set_focus();
-            any = true;
-        }
+    let list = hidden_dialogs(app, None);
+    for w in &list {
+        let _ = w.show();
+        let _ = w.unminimize();
+        let _ = w.set_focus();
     }
-    any
+    sync_dialog_tray_soon(app);
+    !list.is_empty()
+}
+
+/// Buat/hapus/perbarui tray dialog sesuai jumlah dialog yang tersembunyi.
+fn sync_dialog_tray(app: &AppHandle, exclude: Option<&str>) {
+    let n = hidden_dialogs(app, exclude).len();
+    if n == 0 {
+        let _ = app.remove_tray_by_id(DLG_TRAY);
+        return;
+    }
+    let tip = if n == 1 {
+        "Smart Download Manager · 1 jendela unduhan disembunyikan".to_string()
+    } else {
+        format!("Smart Download Manager · {} jendela unduhan disembunyikan", n)
+    };
+    if let Some(t) = app.tray_by_id(DLG_TRAY) {
+        let _ = t.set_tooltip(Some(tip));
+        return;
+    }
+    let build = || -> tauri::Result<()> {
+        let show = MenuItem::with_id(app, "dlg_show", "Tampilkan jendela unduhan", true, None::<&str>)?;
+        let menu = Menu::with_items(app, &[&show])?;
+        let mut b = TrayIconBuilder::with_id(DLG_TRAY)
+            .tooltip(tip.clone())
+            .menu(&menu)
+            .show_menu_on_left_click(false)
+            .on_menu_event(|app, event| {
+                if event.id.as_ref() == "dlg_show" {
+                    show_hidden_dialogs(app);
+                }
+            })
+            .on_tray_icon_event(|tray, event| {
+                if let TrayIconEvent::Click {
+                    button: MouseButton::Left,
+                    button_state: MouseButtonState::Up,
+                    ..
+                } = event
+                {
+                    show_hidden_dialogs(tray.app_handle());
+                }
+            });
+        if let Ok(icon) = Image::from_bytes(include_bytes!("../icons/tray-dialog.png")) {
+            b = b.icon(icon);
+        }
+        b.build(app)?;
+        Ok(())
+    };
+    let _ = build();
+}
+
+/// Sama seperti sync_dialog_tray, tetapi ditunda sebentar: dipakai dari dalam event tray/jendela
+/// supaya ikon tidak dihapus saat callback-nya sendiri masih berjalan.
+fn sync_dialog_tray_soon(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        sync_dialog_tray(&app, None);
+    });
 }
 
 fn show_main(app: &AppHandle) {
@@ -86,6 +156,7 @@ pub fn on_done(app: &AppHandle, id: &str) {
             if show && !w.is_visible().unwrap_or(true) {
                 let _ = w.show();
                 let _ = w.set_focus();
+                sync_dialog_tray_soon(app);
             }
         }
         None => {
@@ -180,8 +251,9 @@ async fn add_download(
     let info = engine::probe(&core.client, &url, referer.as_deref(), cookies.as_deref()).await?;
     let id = core.add(url, filename, dir, category, &info, referer, cookies);
     if start {
-        engine::start(&core, &id);
+        // dialog progres dibuat lebih dulu: unduhan yang selesai sangat cepat tidak lagi membuka dialog "selesai" ganda
         let _ = open_window(&app, &format!("progress-{}", id), "Mengunduh file", 560.0, 256.0);
+        engine::start(&core, &id);
     }
     Ok(id)
 }
@@ -204,11 +276,14 @@ async fn probe_media(
     cookies: Option<String>,
 ) -> Result<media::MediaInfo, String> {
     let core = core.inner().clone();
-    media::probe(&core, &url, referer, cookies).await
+    media::probe_cached(&core, &url, referer, cookies).await
 }
 
+// PENTING: harus async. Command sinkron berjalan di thread utama, dan membuat jendela baru dari sana
+// membuat Windows membeku (jendela putih "Not Responding").
 #[tauri::command]
-fn add_media(
+#[allow(clippy::too_many_arguments)]
+async fn add_media(
     app: AppHandle,
     core: State<'_, Arc<Core>>,
     url: String,
@@ -224,23 +299,25 @@ fn add_media(
     let core = core.inner().clone();
     let id = core.add_media(url, title, dir, category, kind, quality, referer, cookies);
     if start {
-        engine::start(&core, &id);
         let _ = open_window(&app, &format!("progress-{}", id), "Mengunduh file", 560.0, 256.0);
+        engine::start(&core, &id);
     }
     Ok(id)
 }
 
 /// Dari dialog Unduhan baru: lanjutkan sebagai unduhan video/audio.
 #[tauri::command]
-fn open_media_dialog(app: AppHandle, core: State<'_, Arc<Core>>, url: String, kind: String) {
+async fn open_media_dialog(app: AppHandle, core: State<'_, Arc<Core>>, url: String, kind: String) -> Result<(), String> {
     *core.pending.lock().unwrap() = Some(NewReq {
         url,
         filename: None,
         referer: None,
         cookies: None,
         media: Some(kind),
+        title: None,
     });
     open_media_window(&app);
+    Ok(())
 }
 
 #[tauri::command]
@@ -572,9 +649,11 @@ fn win_minimize(window: tauri::WebviewWindow) {
     let _ = window.minimize();
 }
 
+/// Minimize dialog ke tray dialog (ikon tersendiri, terpisah dari tray aplikasi).
 #[tauri::command]
-fn win_hide(window: tauri::WebviewWindow) {
+async fn win_hide(app: AppHandle, window: tauri::WebviewWindow) {
     let _ = window.hide();
+    sync_dialog_tray(&app, None);
 }
 
 #[tauri::command]
@@ -648,10 +727,8 @@ fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                // dialog yang diminimalkan ke tray dibuka lebih dulu; jendela utama hanya jika tidak ada
-                if !show_hidden_dialogs(tray.app_handle()) {
-                    show_main(tray.app_handle());
-                }
+                // tray aplikasi hanya membuka jendela utama (dialog unduhan punya tray sendiri)
+                show_main(tray.app_handle());
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -687,6 +764,11 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            if let WindowEvent::Destroyed = event {
+                if window.label() != "main" {
+                    sync_dialog_tray(window.app_handle(), Some(window.label()));
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let to_tray = window

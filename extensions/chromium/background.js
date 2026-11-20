@@ -56,6 +56,18 @@ async function send(payload, path = '/download') {
   return res.ok;
 }
 
+// Pemanasan: app membaca info video di latar belakang saat kursor menyentuh tombol video,
+// jadi dialog Unduh video langsung siap begitu dibuka.
+async function prefetchMedia(sender) {
+  const tabUrl = sender.tab && sender.tab.url;
+  if (!/^https?:/i.test(tabUrl || '')) return;
+  const c = await cfg();
+  if (!c.token) return;
+  try {
+    await postDownload(c, { url: tabUrl, referer: tabUrl, cookies: await cookieHeader(tabUrl) }, '/prefetch');
+  } catch (e) { /* app belum berjalan: abaikan */ }
+}
+
 // ---- deteksi media di halaman (untuk tombol video) ----
 const detected = new Map(); // tabId -> Map(url -> {url, type})
 chrome.webRequest.onBeforeRequest.addListener((d) => {
@@ -81,7 +93,7 @@ async function sendMedia(m, sender) {
   if (!/^https?:/i.test(url || '')) return { ok: false, error: 'Tautan halaman tidak valid.' };
   const c = await chrome.storage.local.get(DEFAULTS);
   if (!(await appAlive(c))) return { ok: false, error: 'Aplikasi Smart Download Manager belum berjalan.' };
-  const payload = { url, referer: tabUrl || null, cookies: await cookieHeader(url) };
+  const payload = { url, referer: tabUrl || null, cookies: await cookieHeader(url), title: (m.title || (sender.tab && sender.tab.title) || '').slice(0, 200) };
   if (!m.direct) payload.media = m.kind === 'mp3' ? 'mp3' : 'mp4';
   try {
     return { ok: await send(payload, m.direct ? '/download' : '/media') };
@@ -181,6 +193,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (m.type === 'media') {
     sendMedia(m, sender).then(reply);
     return true;
+  }
+  if (m.type === 'prefetch') {
+    prefetchMedia(sender);
+    return false;
   }
 });
 

@@ -467,11 +467,11 @@ async function initMedia() {
   $('#mcancel').onclick = closeWin;
 
   let req = { url: '', kind: 'mp4', referer: null, cookies: null };
-  let info = null, manualDir = false, manualName = false;
+  let info = null, manualDir = false, manualName = false, failed = false, pageTitle = '';
   const hint = (t, bad) => { const h = $('#mhint'); h.textContent = t; h.className = 'mhint' + (bad ? ' bad' : ''); };
   const catOf = () => ($('#mk').value === 'mp3' ? 'music' : 'video');
   const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
-  const fileName = () => (($('#mfn').value || (info && info.title) || 'video').trim());
+  const fileName = () => (($('#mfn').value || (info && info.title) || pageTitle || 'video').trim());
 
   function fillQuality() {
     const q = $('#mq');
@@ -489,7 +489,8 @@ async function initMedia() {
     if (manualDir) return;
     try { $('#mdir').value = catDir(catOf()) || (await invoke('default_dir_for', { category: catOf() })); } catch {}
   }
-  const ready = () => { $('#mgo').disabled = !(info && $('#mdir').value.trim() && fileName()); $('#mq2').disabled = $('#mgo').disabled; };
+  // tombol langsung aktif: tidak perlu menunggu info video selesai dibaca (info biasanya sudah siap dari prefetch)
+  const ready = () => { $('#mgo').disabled = failed || !$('#mdir').value.trim(); $('#mq2').disabled = $('#mgo').disabled; };
 
   $('#mk').onchange = async () => { fillQuality(); await setDir(); ready(); };
   $('#mdir').oninput = () => { manualDir = true; ready(); };
@@ -505,25 +506,29 @@ async function initMedia() {
     const p = await invoke('take_pending_new');
     if (!p) return;
     req = { url: p.url, kind: p.media === 'mp3' ? 'mp3' : 'mp4', referer: p.referer || null, cookies: p.cookies || null };
-    info = null; manualName = false;
+    info = null; manualName = false; failed = false;
+    pageTitle = (p.title || '').trim();
     $('#mk').value = req.kind;
     fillQuality();
-    $('#mti').textContent = 'Mengambil info video…';
+    $('#mti').textContent = pageTitle || 'Membaca info video…';
     $('#msub').textContent = host(req.url);
     $('#mth').innerHTML = `<span>${ic('video')}</span>`;
-    $('#mfn').value = '';
-    hint('Menghubungi situs…');
-    ready();
+    $('#mfn').value = pageTitle;
+    hint('Membaca info video…');
     await setDir();
+    ready();
     try {
       info = await invoke('probe_media', { url: req.url, referer: req.referer, cookies: req.cookies });
       $('#mti').textContent = info.title || req.url;
       $('#msub').textContent = [info.uploader, info.live ? 'Siaran langsung' : info.duration ? fmtDur(info.duration) : ''].filter(Boolean).join(' · ');
       if (info.thumbnail) $('#mth').innerHTML = `<img src="${esc(info.thumbnail)}" alt="" onerror="this.parentNode.innerHTML='<span>${esc(ic('video'))}</span>'">`;
-      if (!manualName) $('#mfn').value = info.title || '';
+      if (!manualName) $('#mfn').value = info.title || pageTitle;
+      const q0 = $('#mq').value;
       fillQuality();
+      if ([...$('#mq').options].some((o) => o.value === q0)) $('#mq').value = q0; // pilihan pengguna tidak ikut reset
       hint(info.live ? 'Siaran langsung tidak bisa diunduh sampai selesai.' : '', !!info.live);
     } catch (e) {
+      failed = true;
       hint(String(e), true);
     }
     ready();

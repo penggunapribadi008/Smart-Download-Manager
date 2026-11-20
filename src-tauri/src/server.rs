@@ -76,6 +76,23 @@ fn handle(core: &Arc<Core>, app: &AppHandle, mut req: Request) {
         return;
     }
 
+    // Pemanasan info video: balasan langsung "ok", pembacaan berjalan di latar belakang.
+    if method == Method::Post && path == "/prefetch" {
+        if token != core.token {
+            let _ = req.respond(json(401, "{\"error\":\"token salah\"}"));
+            return;
+        }
+        let mut body = String::new();
+        let _ = req.as_reader().read_to_string(&mut body);
+        if let Ok(r) = serde_json::from_str::<NewReq>(&body) {
+            if r.url.starts_with("http://") || r.url.starts_with("https://") {
+                tauri::async_runtime::spawn(crate::media::prefetch(core.clone(), r.url, r.referer, r.cookies));
+            }
+        }
+        let _ = req.respond(json(200, "{\"ok\":true}"));
+        return;
+    }
+
     if method == Method::Post && (path == "/download" || path == "/media") {
         if token != core.token {
             let _ = req.respond(json(401, "{\"error\":\"token salah\"}"));

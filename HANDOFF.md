@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.0 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.1 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -70,6 +70,13 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   5. Pengaturan > Folder: kotak "Folder bawaan" dihapus; lokasi Temporary Files langsung terisi di kolom Browse (tombol Bawaan mengembalikan).
   6. Tombol minimize di dialog progres kini menyembunyikan ke tray (tombol tray terpisah dihapus).
   7. **Jalankan saat Windows menyala**: toggle di Pengaturan > Umum (Registry HKCU Run + argumen `--minimized`; jendela utama dibuat tersembunyi di tauri.conf dan ditampilkan saat setup kecuali `--minimized`).
+
+- 2026-11-20 (v0.4.1): tiga permintaan Rama:
+  1. Tombol video di browser (`content.js`): hanya logo (tanpa tulisan "Unduh"); menu hanya **Video** dan **Audio** (tanpa deskripsi, tanpa "Tautan media terdeteksi", tanpa "Sembunyikan tombol ini" — tombol tetap bisa dimatikan dari popup ekstensi). Tombol tetap ada selama video terlihat tetapi redup (opacity .28); .7 saat kursor di atas video; 1 saat kursor di atas tombol/menu terbuka.
+  2. Jendela putih "Not Responding" saat Mulai unduh di dialog Unduh video: penyebabnya command `add_media` dan `open_media_dialog` bersifat sinkron (jalan di thread utama) dan membuat jendela baru, yang membekukan WebView2 di Windows. Keduanya kini `async`. Dialog progres dibuka SEBELUM `engine::start` (unduhan cepat tidak lagi memunculkan dialog "selesai" ganda). Jendela `media` juga ditambahkan ke `capabilities/default.json` (sebelumnya tidak punya izin event, jadi teks progres alat tidak tampil).
+  3. Dialog Unduh video langsung siap: ekstensi memanggil `POST /prefetch` saat kursor menyentuh tombol; app membaca info yt-dlp di latar belakang dan menyimpannya di cache (`media::probe_cached`, 10 menit, patungan dengan pemanggilan dialog). Prefetch dilewati bila yt-dlp/ffmpeg belum terpasang (agar tidak mengunduh ±100 MB hanya karena kursor lewat). Ekstensi juga mengirim judul halaman (`title`) sehingga nama file langsung terisi, dan tombol Mulai unduh aktif sejak dialog muncul (hanya mati bila info gagal dibaca).
+  4. Tray dipisah: tray aplikasi ("main", ikon biru) hanya membuka jendela utama. Dialog progres/selesai yang diminimalkan punya tray sendiri (id `dialogs`, ikon hijau bulat `icons/tray-dialog.png`) yang muncul hanya saat ada dialog tersembunyi dan hilang saat semua sudah tampil/ditutup.
+  Belum diuji di Windows (tidak bisa dikompilasi di sandbox). Titik yang perlu dicek bila build gagal: `remove_tray_by_id`/`tray_by_id` dengan argumen `&str` di `main.rs`.
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

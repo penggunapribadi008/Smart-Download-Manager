@@ -107,6 +107,9 @@ pub struct NewReq {
     /// mp4 | mp3 bila permintaan berasal dari tombol video di browser
     #[serde(default)]
     pub media: Option<String>,
+    /// judul halaman dari browser; dipakai sebagai nama file sementara sebelum info video selesai dibaca
+    #[serde(default)]
+    pub title: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
