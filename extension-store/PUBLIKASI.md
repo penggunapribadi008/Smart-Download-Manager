@@ -17,6 +17,8 @@ Chrome dan Edge tidak mengizinkan ekstensi dipasang diam-diam dari luar toko. Sa
    - **downloads**: mendeteksi unduhan baru lalu membatalkannya di browser agar diteruskan ke aplikasi.
    - **cookies** dan **host (<all_urls>)**: membaca cookie situs unduhan agar aplikasi bisa mengunduh file yang butuh login.
    - **contextMenus**: menu klik kanan "Unduh dengan Smart Download Manager".
+   - **webRequest**: mengenali tautan media (mp4, m3u8, dll.) yang dimuat halaman agar bisa ditawarkan di tombol unduh video. Tidak memblokir atau mengubah permintaan apa pun.
+   - **Content script (semua situs)**: menampilkan tombol "Unduh" di atas elemen video. Tidak membaca isi halaman selain mendeteksi elemen video.
    - **storage**: menyimpan pengaturan (aktif/nonaktif dan token pairing).
    - **Data**: tidak ada data yang dikirim ke server mana pun. Semua komunikasi hanya ke 127.0.0.1 (aplikasi di komputer pengguna).
    - Centang pernyataan bahwa data tidak dijual dan tidak dipakai di luar tujuan tunggal.

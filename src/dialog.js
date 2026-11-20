@@ -1,5 +1,5 @@
 // Satu halaman untuk semua dialog. Jenis dialog ditentukan dari label jendela:
-//   new | settings | progress-<id> | done-<id>
+//   new | media | settings | progress-<id> | done-<id>
 const WIN = T.window.getCurrentWindow();
 const parts = WIN.label.split('-');
 const KIND = parts[0];
@@ -122,6 +122,22 @@ async function initNew() {
     paintCat();
     if (!manualDir) $('#dir').value = catDir(k) || (await invoke('default_dir_for', { category: k }));
   }
+  // URL situs video/audio (YouTube dll.): tawarkan unduh sebagai video atau audio lewat yt-dlp
+  const VIDEO_HOST = /(^|\.)(youtube\.com|youtu\.be|vimeo\.com|dailymotion\.com|twitch\.tv|tiktok\.com|facebook\.com|fb\.watch|instagram\.com|twitter\.com|x\.com|soundcloud\.com|bilibili\.com|reddit\.com)$/i;
+  function videoOffer() {
+    let h = '';
+    try { h = new URL($('#u').value.trim()).hostname; } catch { return false; }
+    return VIDEO_HOST.test(h);
+  }
+  function showVideoOffer() {
+    const u = $('#u').value.trim();
+    $('#hint').innerHTML = 'Tautan video terdeteksi. <a href="#" id="asv">Unduh sebagai video</a> · <a href="#" id="asa">sebagai audio (MP3)</a>';
+    $('#hint').className = 'hint';
+    const go = (kind) => (e) => { e.preventDefault(); invoke('open_media_dialog', { url: u, kind }).then(closeWin); };
+    $('#asv').onclick = go('mp4');
+    $('#asa').onclick = go('mp3');
+  }
+
   function paintMeta() {
     const name = $('#fn').value;
     const dot = name.lastIndexOf('.');
@@ -137,6 +153,8 @@ async function initNew() {
   async function check() {
     const url = $('#u').value.trim();
     if (!/^https?:\/\//i.test(url)) { info = null; hint('Tempel tautan http atau https', url.length > 0); paintMeta(); ready(); return; }
+    // situs video: unduh langsung halaman webnya tidak berguna, tawarkan mode video/audio
+    if (videoOffer()) { info = null; showVideoOffer(); paintMeta(); ready(); return; }
     hint('Memeriksa tautan…');
     try {
       info = await invoke('probe_url', { url, referer: extra.referer, cookies: extra.cookies });
@@ -196,7 +214,7 @@ async function initNew() {
 async function initProgress() {
   document.title = 'Mengunduh file';
   root.innerHTML = bar('Mengunduh file',
-    `<button id="bmin" title="Minimize">${ic('min')}</button><button id="btray" title="Minimize ke tray">${ic('tray')}</button>`) + `
+    `<button id="bmin" title="Minimize ke tray">${ic('min')}</button>`) + `
   <div class="dbody">
     <div class="bigtile" style="left:14px;top:15px;width:40px;height:40px" id="ti"></div>
     <div class="nowrap" id="nm" style="position:absolute;left:64px;top:16px;right:110px;font-size:13px;font-weight:600"></div>
@@ -214,8 +232,7 @@ async function initProgress() {
     <button class="dbtn" id="b2" style="left:470px;top:186px;width:76px">Batal</button>
   </div>`;
   $('#cx').onclick = closeWin;
-  $('#bmin').onclick = () => invoke('win_minimize');
-  $('#btray').onclick = () => invoke('win_hide');
+  $('#bmin').onclick = () => invoke('win_hide');
 
   let d = null, elapsed = 0, lastTs = Date.now(), finished = false;
 
@@ -309,6 +326,8 @@ async function initDone() {
 async function initSettings() {
   document.title = 'Pengaturan';
   const s = await invoke('get_settings');
+  const defTmp = await invoke('default_temp_dir').catch(() => '');
+  const autoOn = await invoke('get_autostart').catch(() => false);
   const onoff = (id, on) => `<input type="checkbox" class="tg" id="${id}"${on ? ' checked' : ''}>`;
   const TABS = [['umum', 'Umum', 'settings'], ['unduhan', 'Unduhan', 'download'], ['folder', 'Folder', 'folder'], ['browser', 'Browser', 'link'], ['tentang', 'Tentang', 'info']];
   root.innerHTML = bar('Pengaturan') + `
@@ -320,6 +339,7 @@ async function initSettings() {
         <div class="card">
           <div class="srow"><div class="sl"><b>Tutup jendela utama ke tray</b><small>Aplikasi tetap berjalan di latar belakang agar unduhan dari browser tetap tertangkap.</small></div>${onoff('tray', s.close_to_tray)}</div>
           <div class="srow"><div class="sl"><b>Tampilkan jendela Unduhan selesai</b></div>${onoff('showdone', s.show_done_window)}</div>
+          <div class="srow"><div class="sl"><b>Jalankan saat Windows menyala</b><small>Aplikasi langsung berjalan di tray agar unduhan dari browser selalu tertangkap.</small></div>${onoff('autorun', autoOn)}</div>
           <div class="srow"><div class="sl"><b>Mode gelap</b><small>Langsung diterapkan ke semua jendela.</small></div>${onoff('dark', getTheme() === 'dark')}</div>
         </div>
       </div>
@@ -339,9 +359,8 @@ async function initSettings() {
       <div class="pane" data-p="folder">
         <div class="sh">FOLDER SEMENTARA</div>
         <div class="card">
-          <div class="srow"><div class="sl"><b>Simpan sementara di</b><small>File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Kosong = folder bawaan.</small></div></div>
-          <div class="srow"><div class="field" style="flex:1;width:auto"><input id="tmp" spellcheck="false" placeholder="Folder bawaan"></div><button class="mini" id="tmppick" type="button">Browse…</button><button class="mini" id="tmpclr" type="button">Bawaan</button></div>
-          <div class="pathbox" id="tmpdef"></div>
+          <div class="srow"><div class="sl"><b>Simpan sementara di</b><small>File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Tombol Bawaan mengembalikan ke folder standar.</small></div></div>
+          <div class="srow"><div class="field" style="flex:1;width:auto"><input id="tmp" spellcheck="false" placeholder="Folder sementara"></div><button class="mini" id="tmppick" type="button">Browse…</button><button class="mini" id="tmpclr" type="button">Bawaan</button></div>
         </div>
         <div class="note">Folder tujuan tiap kategori diatur dari dialog Unduhan baru: pilih kategori, atau klik + untuk membuat kategori sendiri.</div>
       </div>
@@ -373,7 +392,7 @@ async function initSettings() {
     };
   });
   $('#conn').value = s.connections;
-  $('#tmp').value = s.temp_dir || '';
+  $('#tmp').value = s.temp_dir || defTmp;
   const k = s.speed_kbps || 1024;
   if (k >= 1024 && k % 1024 === 0) { $('#kbps').value = k / 1024; $('#unit').value = 'MB'; } else { $('#kbps').value = k; $('#unit').value = 'KB'; }
   const syncLim = () => $('#limrow').classList.toggle('off', !$('#lim').checked);
@@ -384,8 +403,7 @@ async function initSettings() {
     try { p = await invoke('pick_folder', { title: 'Pilih folder sementara', start: $('#tmp').value || null }); } catch {}
     if (p) $('#tmp').value = p;
   };
-  $('#tmpclr').onclick = () => { $('#tmp').value = ''; };
-  invoke('default_temp_dir').then((p) => { $('#tmpdef').textContent = 'Folder bawaan: ' + p; }).catch(() => {});
+  $('#tmpclr').onclick = () => { $('#tmp').value = defTmp; };
   $('#dark').onchange = () => { localStorage.setItem('sdm-theme', $('#dark').checked ? 'dark' : 'light'); applyTheme(); };
   $('#extdir').onclick = async () => {
     const box = $('#extmsg');
@@ -418,10 +436,114 @@ async function initSettings() {
       port: s.port,
       speed_limit: $('#lim').checked,
       speed_kbps: Math.round(v * ($('#unit').value === 'MB' ? 1024 : 1)),
-      temp_dir: $('#tmp').value.trim()
+      temp_dir: $('#tmp').value.trim() === defTmp ? '' : $('#tmp').value.trim()
     } });
+    if ($('#autorun').checked !== autoOn) { try { await invoke('set_autostart', { enable: $('#autorun').checked }); } catch (e) { await alertBox('Pengaturan', String(e)); return; } }
     closeWin();
   };
 }
 
-({ new: initNew, progress: initProgress, done: initDone, settings: initSettings }[KIND] || (() => closeWin()))();
+/* ================= Unduh video / audio (yt-dlp) ================= */
+async function initMedia() {
+  document.title = 'Unduh video';
+  root.innerHTML = bar('Unduh video') + `
+  <div class="dbody"><div class="mwrap">
+    <div class="mhead">
+      <div class="mth" id="mth"><span>${ic('video')}</span></div>
+      <div class="mmeta"><div class="mti" id="mti">Mengambil info video…</div><div class="msub" id="msub"></div></div>
+    </div>
+    <div class="mrow"><label>Format</label>
+      <select id="mk"><option value="mp4">Video (MP4)</option><option value="mp3">Audio (MP3)</option></select>
+      <label class="l2">Kualitas</label><select id="mq"></select></div>
+    <div class="mrow"><label>Simpan ke</label><div class="field"><input id="mdir" spellcheck="false"><button id="mpick" type="button" title="Pilih folder" style="border:0;background:none;color:var(--dmute);display:grid;padding:0;cursor:pointer">${ic('folder')}</button></div></div>
+    <div class="mrow"><label>Nama file</label><div class="field"><input id="mfn" spellcheck="false"></div></div>
+    <div class="mhint" id="mhint"></div>
+  </div>
+  <div class="sep" style="top:300px"></div>
+  <button class="dbtn" id="mq2" style="left:14px;top:312px;width:172px">Tambahkan ke antrian</button>
+  <button class="dbtn pri" id="mgo" style="right:100px;top:312px;width:104px" disabled>Mulai unduh</button>
+  <button class="dbtn" id="mcancel" style="right:14px;top:312px;width:78px">Batal</button></div>`;
+  $('#cx').onclick = closeWin;
+  $('#mcancel').onclick = closeWin;
+
+  let req = { url: '', kind: 'mp4', referer: null, cookies: null };
+  let info = null, manualDir = false, manualName = false;
+  const hint = (t, bad) => { const h = $('#mhint'); h.textContent = t; h.className = 'mhint' + (bad ? ' bad' : ''); };
+  const catOf = () => ($('#mk').value === 'mp3' ? 'music' : 'video');
+  const fmtDur = (s) => { s = Math.round(s || 0); const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+  const fileName = () => (($('#mfn').value || (info && info.title) || 'video').trim());
+
+  function fillQuality() {
+    const q = $('#mq');
+    if ($('#mk').value === 'mp3') {
+      q.innerHTML = '<option value="0">Terbaik</option><option value="192">192 kbps</option><option value="128">128 kbps</option>';
+    } else {
+      const hs = (info && info.heights ? info.heights : []).filter((h) => h >= 144);
+      const common = [2160, 1440, 1080, 720, 480, 360, 240, 144];
+      const list = hs.length ? common.filter((c) => hs.some((h) => h >= c)) : [1080, 720, 480, 360];
+      q.innerHTML = '<option value="0">Terbaik</option>' + list.map((h) => `<option value="${h}">${h}p</option>`).join('');
+      if (list.includes(1080)) q.value = '1080';
+    }
+  }
+  async function setDir() {
+    if (manualDir) return;
+    try { $('#mdir').value = catDir(catOf()) || (await invoke('default_dir_for', { category: catOf() })); } catch {}
+  }
+  const ready = () => { $('#mgo').disabled = !(info && $('#mdir').value.trim() && fileName()); $('#mq2').disabled = $('#mgo').disabled; };
+
+  $('#mk').onchange = async () => { fillQuality(); await setDir(); ready(); };
+  $('#mdir').oninput = () => { manualDir = true; ready(); };
+  $('#mfn').oninput = () => { manualName = true; ready(); };
+  $('#mpick').onclick = async () => {
+    let p = '';
+    try { p = await invoke('pick_folder', { title: 'Pilih folder penyimpanan', start: $('#mdir').value || null }); } catch {}
+    if (p) { $('#mdir').value = p; manualDir = true; ready(); }
+  };
+  listen('tools-progress', (e) => { if (!info && e.payload) hint(e.payload); });
+
+  async function load() {
+    const p = await invoke('take_pending_new');
+    if (!p) return;
+    req = { url: p.url, kind: p.media === 'mp3' ? 'mp3' : 'mp4', referer: p.referer || null, cookies: p.cookies || null };
+    info = null; manualName = false;
+    $('#mk').value = req.kind;
+    fillQuality();
+    $('#mti').textContent = 'Mengambil info video…';
+    $('#msub').textContent = host(req.url);
+    $('#mth').innerHTML = `<span>${ic('video')}</span>`;
+    $('#mfn').value = '';
+    hint('Menghubungi situs…');
+    ready();
+    await setDir();
+    try {
+      info = await invoke('probe_media', { url: req.url, referer: req.referer, cookies: req.cookies });
+      $('#mti').textContent = info.title || req.url;
+      $('#msub').textContent = [info.uploader, info.live ? 'Siaran langsung' : info.duration ? fmtDur(info.duration) : ''].filter(Boolean).join(' · ');
+      if (info.thumbnail) $('#mth').innerHTML = `<img src="${esc(info.thumbnail)}" alt="" onerror="this.parentNode.innerHTML='<span>${esc(ic('video'))}</span>'">`;
+      if (!manualName) $('#mfn').value = info.title || '';
+      fillQuality();
+      hint(info.live ? 'Siaran langsung tidak bisa diunduh sampai selesai.' : '', !!info.live);
+    } catch (e) {
+      hint(String(e), true);
+    }
+    ready();
+  }
+
+  async function submit(start) {
+    $('#mgo').disabled = true; $('#mq2').disabled = true;
+    try {
+      await invoke('add_media', {
+        url: req.url, title: fileName(), dir: $('#mdir').value.trim(), category: catOf(), kind: $('#mk').value,
+        quality: parseInt($('#mq').value, 10) || 0, start, referer: req.referer, cookies: req.cookies
+      });
+      closeWin();
+    } catch (e) { hint(String(e), true); ready(); }
+  }
+  $('#mgo').onclick = () => submit(true);
+  $('#mq2').onclick = () => submit(false);
+  listen('new-request', load);
+  fillQuality();
+  await load();
+}
+
+({ new: initNew, media: initMedia, progress: initProgress, done: initDone, settings: initSettings }[KIND] || (() => closeWin()))();

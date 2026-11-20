@@ -76,7 +76,7 @@ fn handle(core: &Arc<Core>, app: &AppHandle, mut req: Request) {
         return;
     }
 
-    if method == Method::Post && path == "/download" {
+    if method == Method::Post && (path == "/download" || path == "/media") {
         if token != core.token {
             let _ = req.respond(json(401, "{\"error\":\"token salah\"}"));
             return;
@@ -84,19 +84,29 @@ fn handle(core: &Arc<Core>, app: &AppHandle, mut req: Request) {
         let mut body = String::new();
         let _ = req.as_reader().read_to_string(&mut body);
         match serde_json::from_str::<NewReq>(&body) {
-            Ok(r) if r.url.starts_with("http://") || r.url.starts_with("https://") => {
+            Ok(mut r) if r.url.starts_with("http://") || r.url.starts_with("https://") => {
+                // /media = tombol video di browser: unduh sebagai mp4/mp3 lewat yt-dlp
+                if path == "/media" && r.media.is_none() {
+                    r.media = Some("mp4".to_string());
+                }
                 // Buang permintaan yang sama dalam 5 detik (mencegah dialog/unduhan ganda)
+                let key = format!("{}|{}", r.media.clone().unwrap_or_default(), r.url);
                 let dup = {
                     let mut last = core.last_req.lock().unwrap();
-                    let is_dup = matches!(&*last, Some((u, t)) if *u == r.url && t.elapsed() < std::time::Duration::from_secs(5));
+                    let is_dup = matches!(&*last, Some((u, t)) if *u == key && t.elapsed() < std::time::Duration::from_secs(5));
                     if !is_dup {
-                        *last = Some((r.url.clone(), std::time::Instant::now()));
+                        *last = Some((key, std::time::Instant::now()));
                     }
                     is_dup
                 };
                 if !dup {
+                    let is_media = r.media.is_some();
                     *core.pending.lock().unwrap() = Some(r);
-                    crate::open_new_window(app);
+                    if is_media {
+                        crate::open_media_window(app);
+                    } else {
+                        crate::open_new_window(app);
+                    }
                 }
                 let _ = req.respond(json(200, "{\"ok\":true}"));
             }

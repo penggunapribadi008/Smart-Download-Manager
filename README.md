@@ -37,6 +37,13 @@ Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src-tau
 Setelah itu unduhan dari browser otomatis muncul di dialog **Unduhan baru**. Klik kanan tautan juga menyediakan
 **Unduh dengan Smart Download Manager**. Jika aplikasi tidak berjalan, browser mengunduh seperti biasa.
 
+## Unduh video / audio (YouTube dll.)
+
+Saat mouse berada di atas video di browser, muncul tombol **Unduh** (seperti IDM). Pilih **Unduh video** (MP4) atau **Unduh audio** (MP3);
+aplikasi membuka dialog untuk memilih kualitas dan folder. Menempel tautan YouTube dll. di dialog Unduhan baru juga menawarkan mode ini.
+Prosesnya memakai yt-dlp, ffmpeg, dan deno yang diunduh otomatis sekali saja ke `%LOCALAPPDATA%\Smart Download Manager\tools\bin`
+(yt-dlp diperiksa pembaruannya tiap 3 hari). Tombol di video bisa dimatikan dari popup ekstensi.
+
 ## Struktur
 
 ```

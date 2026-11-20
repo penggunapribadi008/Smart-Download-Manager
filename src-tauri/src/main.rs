@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod engine;
+mod media;
 mod server;
 
 use engine::{Core, Download, NewReq, ProbeInfo, Settings};
@@ -29,6 +30,15 @@ fn open_window(app: &AppHandle, label: &str, title: &str, w: f64, h: f64) -> Res
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Dialog unduh video/audio (dibuka dari tombol video di browser atau dari dialog Unduhan baru).
+pub fn open_media_window(app: &AppHandle) {
+    let existed = app.get_webview_window("media").is_some();
+    let _ = open_window(app, "media", "Unduh video", 560.0, 380.0);
+    if existed {
+        let _ = app.emit("new-request", ());
+    }
 }
 
 pub fn open_new_window(app: &AppHandle) {
@@ -184,6 +194,114 @@ fn pause_download(core: State<'_, Arc<Core>>, id: String) {
 #[tauri::command]
 fn resume_download(core: State<'_, Arc<Core>>, id: String) {
     engine::start(core.inner(), &id);
+}
+
+#[tauri::command]
+async fn probe_media(
+    core: State<'_, Arc<Core>>,
+    url: String,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<media::MediaInfo, String> {
+    let core = core.inner().clone();
+    media::probe(&core, &url, referer, cookies).await
+}
+
+#[tauri::command]
+fn add_media(
+    app: AppHandle,
+    core: State<'_, Arc<Core>>,
+    url: String,
+    title: String,
+    dir: String,
+    category: String,
+    kind: String,
+    quality: u32,
+    start: bool,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<String, String> {
+    let core = core.inner().clone();
+    let id = core.add_media(url, title, dir, category, kind, quality, referer, cookies);
+    if start {
+        engine::start(&core, &id);
+        let _ = open_window(&app, &format!("progress-{}", id), "Mengunduh file", 560.0, 256.0);
+    }
+    Ok(id)
+}
+
+/// Dari dialog Unduhan baru: lanjutkan sebagai unduhan video/audio.
+#[tauri::command]
+fn open_media_dialog(app: AppHandle, core: State<'_, Arc<Core>>, url: String, kind: String) {
+    *core.pending.lock().unwrap() = Some(NewReq {
+        url,
+        filename: None,
+        referer: None,
+        cookies: None,
+        media: Some(kind),
+    });
+    open_media_window(&app);
+}
+
+#[tauri::command]
+fn redownload(core: State<'_, Arc<Core>>, id: String) -> Result<(), String> {
+    engine::redownload(core.inner(), &id)
+}
+
+// ---------- jalankan saat Windows menyala (Registry HKCU\...\Run) ----------
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+const RUN_NAME: &str = "Smart Download Manager";
+
+#[tauri::command]
+fn get_autostart() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        return Command::new("reg")
+            .args(["query", RUN_KEY, "/v", RUN_NAME])
+            .creation_flags(0x0800_0000)
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+#[tauri::command]
+fn set_autostart(enable: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        let out = if enable {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let val = format!("\"{}\" --minimized", exe.to_string_lossy());
+            Command::new("reg")
+                .args(["add", RUN_KEY, "/v", RUN_NAME, "/t", "REG_SZ", "/d", &val, "/f"])
+                .creation_flags(0x0800_0000)
+                .output()
+        } else {
+            Command::new("reg")
+                .args(["delete", RUN_KEY, "/v", RUN_NAME, "/f"])
+                .creation_flags(0x0800_0000)
+                .output()
+        }
+        .map_err(|e| e.to_string())?;
+        // menghapus entri yang memang tidak ada bukan kesalahan
+        if !out.status.success() && enable {
+            return Err("Gagal mengatur jalankan saat Windows menyala.".to_string());
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = enable;
+        Ok(())
+    }
 }
 
 #[tauri::command]
@@ -372,6 +490,7 @@ fn ext_files() -> Vec<(&'static str, &'static [u8])> {
     vec![
         ("manifest.json", &include_bytes!("../../extensions/chromium/manifest.json")[..]),
         ("background.js", &include_bytes!("../../extensions/chromium/background.js")[..]),
+        ("content.js", &include_bytes!("../../extensions/chromium/content.js")[..]),
         ("popup.html", &include_bytes!("../../extensions/chromium/popup.html")[..]),
         ("popup.js", &include_bytes!("../../extensions/chromium/popup.js")[..]),
         ("options.html", &include_bytes!("../../extensions/chromium/options.html")[..]),
@@ -561,6 +680,10 @@ fn main() {
             engine::spawn_ticker(core.clone());
             server::start(core, handle.clone());
             setup_tray(&handle)?;
+            // Dijalankan otomatis saat Windows menyala (--minimized): langsung ke tray tanpa membuka jendela
+            if !std::env::args().any(|a| a == "--minimized") {
+                show_main(&handle);
+            }
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -588,6 +711,12 @@ fn main() {
             probe_url,
             add_download,
             pause_download,
+            redownload,
+            probe_media,
+            add_media,
+            open_media_dialog,
+            get_autostart,
+            set_autostart,
             resume_download,
             remove_download,
             open_file,

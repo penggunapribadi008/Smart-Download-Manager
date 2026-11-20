@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.3.1 (pra-release sampai 0.3.0 sudah terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.0 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -61,6 +61,15 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   1. Unduhan ganda: jendela "Save As" Chrome tetap muncul walau unduhan dibatalkan ekstensi (Chrome menampilkannya sebelum pembatalan sempat berlaku, karena opsi "Ask where to save each file" aktif). Perbaikan: ekstensi memakai `downloads.onDeterminingFilename` untuk menahan Chrome sampai keputusan dibuat; jika dialihkan ke aplikasi, Save As tidak pernah muncul. Perlu diuji Rama di browser (tidak bisa diuji di sandbox).
   2. Dialog progres/selesai yang diminimalkan ke tray: klik ikon tray kini membuka dialog itu lebih dulu, bukan jendela utama. Saat unduhan selesai, dialog yang tersembunyi dimunculkan lagi (jika "Tampilkan jendela Unduhan selesai" aktif).
   3. Teks di UI utama tidak lagi ter-blok saat diklik (`user-select:none`). Masih menunggu klarifikasi Rama soal "klik sekali jadi select" (di mana persisnya).
+
+- 2026-11-20 (v0.4.0): tujuh permintaan baru dari Rama:
+  1. Menu titik tiga: **Unduh ulang** (`redownload` di engine.rs; progres dibuang, file lama ditimpa; mendukung unduhan media).
+  2. Kotak di belakang ikon app di daftar dihapus (`.tile` tanpa latar/garis).
+  3. Seleksi: klik biasa = pilih satu baris, Ctrl+klik = multi, Shift+klik = rentang. (Sebelumnya salah dibaca: yang dimau Rama adalah klik sekali memilih.)
+  4. **Deteksi video ala IDM**: content script ekstensi (`content.js`) menampilkan tombol Unduh di atas `<video>` (MP4/MP3 + tautan media terdeteksi lewat `webRequest`). Server lokal punya route `POST /media`; app membuka dialog "Unduh video" (`initMedia` di dialog.js: judul, thumbnail, format, kualitas, folder). Unduhan dijalankan `media.rs` lewat yt-dlp (progress template `SDMP|...`, argumen sudah divalidasi dengan yt-dlp 2026.10.26 + ffmpeg asli di sandbox). Alat (yt-dlp, ffmpeg, deno) diunduh otomatis sekali ke `tools\bin`. Tautan situs video yang ditempel di dialog Unduhan baru menawarkan mode video/audio. Belum diuji di Windows dengan YouTube sungguhan.
+  5. Pengaturan > Folder: kotak "Folder bawaan" dihapus; lokasi Temporary Files langsung terisi di kolom Browse (tombol Bawaan mengembalikan).
+  6. Tombol minimize di dialog progres kini menyembunyikan ke tray (tombol tray terpisah dihapus).
+  7. **Jalankan saat Windows menyala**: toggle di Pengaturan > Umum (Registry HKCU Run + argumen `--minimized`; jendela utama dibuat tersembunyi di tauri.conf dan ditampilkan saat setup kecuali `--minimized`).
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

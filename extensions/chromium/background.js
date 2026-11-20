@@ -44,20 +44,54 @@ async function cookieHeader(url) {
   }
 }
 
-async function send(payload) {
+async function send(payload, path = '/download') {
   let c = await cfg();
-  let res = await postDownload(c, payload);
+  let res = await postDownload(c, payload, path);
   if (res.status === 401) {
     // token berubah (aplikasi diinstal ulang): pairing ulang sekali
     await chrome.storage.local.set({ token: '' });
     c = await cfg();
-    res = await postDownload(c, payload);
+    res = await postDownload(c, payload, path);
   }
   return res.ok;
 }
 
-function postDownload(c, payload) {
-  return fetch(`http://127.0.0.1:${c.port}/download`, {
+// ---- deteksi media di halaman (untuk tombol video) ----
+const detected = new Map(); // tabId -> Map(url -> {url, type})
+chrome.webRequest.onBeforeRequest.addListener((d) => {
+  if (d.tabId < 0) return;
+  const u = d.url;
+  let type = null;
+  if (/\.m3u8(\?|#|$)/i.test(u)) type = 'm3u8';
+  else if (/\.mpd(\?|#|$)/i.test(u)) type = 'mpd';
+  else { const m = /\.(mp4|webm|mkv|flv|mp3|m4a|ogg|wav)(\?|#|$)/i.exec(u); if (m) type = m[1].toLowerCase(); }
+  if (!type) return;
+  if (/(\/|=|_|-)(seg|segment|chunk|frag|init)[-_]?\d*\.(mp4|m4a|webm)/i.test(u)) return; // potongan kecil
+  if (!detected.has(d.tabId)) detected.set(d.tabId, new Map());
+  const m = detected.get(d.tabId);
+  m.set(u, { url: u, type });
+  if (m.size > 12) m.delete(m.keys().next().value);
+}, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other'] });
+chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'loading' && info.url) detected.delete(id); });
+chrome.tabs.onRemoved.addListener((id) => detected.delete(id));
+
+async function sendMedia(m, sender) {
+  const tabUrl = sender.tab && sender.tab.url;
+  const url = m.url || tabUrl;
+  if (!/^https?:/i.test(url || '')) return { ok: false, error: 'Tautan halaman tidak valid.' };
+  const c = await chrome.storage.local.get(DEFAULTS);
+  if (!(await appAlive(c))) return { ok: false, error: 'Aplikasi Smart Download Manager belum berjalan.' };
+  const payload = { url, referer: tabUrl || null, cookies: await cookieHeader(url) };
+  if (!m.direct) payload.media = m.kind === 'mp3' ? 'mp3' : 'mp4';
+  try {
+    return { ok: await send(payload, m.direct ? '/download' : '/media') };
+  } catch (e) {
+    return { ok: false, error: 'Tidak bisa menghubungi aplikasi.' };
+  }
+}
+
+function postDownload(c, payload, path = '/download') {
+  return fetch(`http://127.0.0.1:${c.port}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-SDM-Token': c.token },
     body: JSON.stringify(payload)
@@ -133,9 +167,19 @@ chrome.downloads.onChanged.addListener(async (delta) => {
   if (it && it.state === 'in_progress' && !bypass.has(it.url) && isHandled(it.finalUrl, it.url)) stopBrowserDownload(it.id);
 });
 
-chrome.runtime.onMessage.addListener((m, _s, reply) => {
-  if (m && m.type === 'pair') {
+chrome.runtime.onMessage.addListener((m, sender, reply) => {
+  if (!m) return;
+  if (m.type === 'pair') {
     cfg().then((c) => reply({ ok: !!c.token }));
+    return true;
+  }
+  if (m.type === 'detected') {
+    const t = sender.tab && detected.get(sender.tab.id);
+    reply(t ? [...t.values()].reverse() : []);
+    return false;
+  }
+  if (m.type === 'media') {
+    sendMedia(m, sender).then(reply);
     return true;
   }
 });

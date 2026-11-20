@@ -24,6 +24,13 @@ pub struct Seg {
     pub done: u64,
 }
 
+/// Unduhan video/audio lewat yt-dlp (kind: mp4 | mp3; quality: tinggi px untuk mp4 atau kbps untuk mp3, 0 = terbaik).
+#[derive(Clone, Serialize, Deserialize)]
+pub struct MediaSpec {
+    pub kind: String,
+    pub quality: u32,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Download {
     pub id: String,
@@ -47,6 +54,8 @@ pub struct Download {
     /// Berkas kerja di folder sementara (jika diatur); dipindah ke folder tujuan saat selesai.
     #[serde(default)]
     pub tmp: Option<String>,
+    #[serde(default)]
+    pub media: Option<MediaSpec>,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -95,6 +104,9 @@ pub struct NewReq {
     pub filename: Option<String>,
     pub referer: Option<String>,
     pub cookies: Option<String>,
+    /// mp4 | mp3 bila permintaan berasal dari tombol video di browser
+    #[serde(default)]
+    pub media: Option<String>,
 }
 
 #[derive(Clone, Serialize)]
@@ -124,6 +136,8 @@ pub struct Core {
     pub slot: Mutex<std::time::Instant>,
     /// Permintaan terakhir dari ekstensi (untuk membuang permintaan ganda).
     pub last_req: Mutex<Option<(String, std::time::Instant)>>,
+    /// Mencegah dua pemasangan alat (yt-dlp/ffmpeg) berjalan bersamaan.
+    pub tools_lock: tokio::sync::Mutex<()>,
 }
 
 // ---------- util ----------
@@ -366,10 +380,72 @@ impl Core {
             app: app.clone(),
             slot: Mutex::new(std::time::Instant::now()),
             last_req: Mutex::new(None),
+            tools_lock: tokio::sync::Mutex::new(()),
         })
     }
 
     /// Pembatas kecepatan global (semua unduhan berbagi satu jatah). Mengembalikan jeda sebelum menulis n byte.
+    /// Folder sementara yang dipakai (pengaturan, atau bawaan jika kosong).
+    pub fn temp_dir(&self) -> PathBuf {
+        let t = self.settings.lock().unwrap().temp_dir.trim().to_string();
+        if t.is_empty() {
+            default_temp_dir()
+        } else {
+            PathBuf::from(t)
+        }
+    }
+
+    /// Tambah unduhan video/audio (diproses yt-dlp). Nama berkas = judul + ekstensi.
+    pub fn add_media(
+        &self,
+        url: String,
+        title: String,
+        dir: String,
+        category: String,
+        kind: String,
+        quality: u32,
+        referer: Option<String>,
+        cookies: Option<String>,
+    ) -> String {
+        let mut base = sanitize(&title);
+        if base.is_empty() {
+            base = "video".to_string();
+        }
+        let name = self.unique_name(&dir, &format!("{}.{}", base, if kind == "mp3" { "mp3" } else { "mp4" }));
+        let id = uuid::Uuid::new_v4().to_string();
+        let dl = Download {
+            id: id.clone(),
+            url,
+            filename: name,
+            dir,
+            category,
+            size: 0,
+            downloaded: 0,
+            status: "queued".into(),
+            resumable: true,
+            segments: Vec::new(),
+            referer,
+            cookies,
+            created_at: now(),
+            finished_at: None,
+            error: None,
+            speed: 0.0,
+            tmp: None,
+            media: Some(MediaSpec { kind, quality }),
+        };
+        self.map.lock().unwrap().insert(
+            id.clone(),
+            Entry {
+                dl,
+                ctrl: Arc::new(AtomicU8::new(PAUSE)),
+                last: 0,
+            },
+        );
+        self.persist();
+        self.emit_list();
+        id
+    }
+
     pub fn throttle_delay(&self, n: usize) -> Duration {
         let (on, kbps) = {
             let s = self.settings.lock().unwrap();
@@ -419,7 +495,7 @@ impl Core {
         let _ = self.app.emit("downloads", self.list());
     }
 
-    fn unique_name(&self, dir: &str, name: &str) -> String {
+    pub(crate) fn unique_name(&self, dir: &str, name: &str) -> String {
         let (stem, ext) = match name.rfind('.') {
             Some(i) if i > 0 => (&name[..i], &name[i..]),
             _ => (name, ""),
@@ -475,6 +551,7 @@ impl Core {
             error: None,
             speed: 0.0,
             tmp: None,
+            media: None,
         };
         self.map.lock().unwrap().insert(
             id.clone(),
@@ -536,6 +613,9 @@ impl Core {
             if let Some(t) = &e.dl.tmp {
                 let _ = tokio::fs::remove_file(t).await;
             }
+            if e.dl.media.is_some() {
+                crate::media::cleanup(&self.temp_dir(), id);
+            }
         }
         self.persist();
         self.emit_list();
@@ -588,6 +668,38 @@ pub fn start(core: &Arc<Core>, id: &str) {
     });
 }
 
+/// Unduh ulang dari awal (progres dibuang, file lama ditimpa saat selesai).
+pub fn redownload(core: &Arc<Core>, id: &str) -> Result<(), String> {
+    let conns = core.settings.lock().unwrap().connections;
+    {
+        let mut m = core.map.lock().unwrap();
+        let e = m.get_mut(id).ok_or("Unduhan tidak ditemukan.")?;
+        if e.dl.status == "running" {
+            return Err("Unduhan sedang berjalan.".to_string());
+        }
+        if let Some(t) = &e.dl.tmp {
+            let _ = std::fs::remove_file(t);
+        }
+        if e.dl.media.is_some() {
+            crate::media::cleanup(&core.temp_dir(), id);
+            e.dl.segments = Vec::new();
+            e.dl.size = 0;
+        } else {
+            e.dl.segments = make_segments(e.dl.size, e.dl.resumable, conns);
+        }
+        e.dl.downloaded = 0;
+        e.dl.tmp = None;
+        e.dl.error = None;
+        e.dl.finished_at = None;
+        e.dl.speed = 0.0;
+        e.dl.status = "queued".into();
+        e.last = 0;
+    }
+    core.persist();
+    start(core, id);
+    Ok(())
+}
+
 pub fn resume_all(core: &Arc<Core>) {
     let ids: Vec<String> = {
         let m = core.map.lock().unwrap();
@@ -601,7 +713,7 @@ pub fn resume_all(core: &Arc<Core>) {
     }
 }
 
-fn mark_error(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>, msg: String) {
+pub(crate) fn mark_error(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>, msg: String) {
     {
         let mut m = core.map.lock().unwrap();
         if let Some(e) = m.get_mut(id) {
@@ -616,7 +728,7 @@ fn mark_error(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>, msg: String) {
     core.emit_list();
 }
 
-fn mark_done(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>) {
+pub(crate) fn mark_done(core: &Arc<Core>, id: &str, ctrl: &Arc<AtomicU8>) {
     let ok = {
         let mut m = core.map.lock().unwrap();
         match m.get_mut(id) {
@@ -649,7 +761,7 @@ fn work_path(d: &Download) -> PathBuf {
 }
 
 /// Pindahkan berkas dari folder sementara ke folder tujuan setelah semua segmen selesai.
-async fn finalize(core: &Arc<Core>, id: &str) -> Result<(), String> {
+pub(crate) async fn finalize(core: &Arc<Core>, id: &str) -> Result<(), String> {
     let d = match core.get(id) {
         Some(d) => d,
         None => return Ok(()),
@@ -687,6 +799,11 @@ async fn wait_slice(ctrl: &Arc<AtomicU8>, d: Duration) {
 }
 
 async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
+    // unduhan video/audio diproses oleh yt-dlp
+    if core.get(&id).map(|d| d.media.is_some()).unwrap_or(false) {
+        crate::media::run(core, id, ctrl).await;
+        return;
+    }
     // Pilih folder sementara hanya untuk unduhan yang belum punya progres.
     let temp_dir = {
         let t = core.settings.lock().unwrap().temp_dir.trim().to_string();

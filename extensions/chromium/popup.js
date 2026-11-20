@@ -1,9 +1,11 @@
 const on = document.getElementById('on');
-chrome.storage.local.get({ port: 38597, token: '', intercept: true }).then(async (c) => {
+const vb = document.getElementById('vb');
+chrome.storage.local.get({ port: 38597, token: '', intercept: true, videoButton: true }).then(async (c) => {
   if (!c.token) {
     try { await chrome.runtime.sendMessage({ type: 'pair' }); c = await chrome.storage.local.get({ port: 38597, token: '', intercept: true }); } catch (e) {}
   }
   on.checked = c.intercept;
+  vb.checked = c.videoButton;
   const st = document.getElementById('st');
   try {
     const r = await fetch(`http://127.0.0.1:${c.port}/ping`);
@@ -13,4 +15,5 @@ chrome.storage.local.get({ port: 38597, token: '', intercept: true }).then(async
   }
 });
 on.onchange = () => chrome.storage.local.set({ intercept: on.checked });
+vb.onchange = () => chrome.storage.local.set({ videoButton: vb.checked });
 document.getElementById('opt').onclick = () => chrome.runtime.openOptionsPage();

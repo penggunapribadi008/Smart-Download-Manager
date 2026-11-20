@@ -170,10 +170,11 @@ $('#tbl').onclick = (e) => {
     const b = ids.indexOf(id);
     if (a >= 0 && b >= 0) { sel.clear(); ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => sel.add(x)); }
   } else {
-    // klik biasa tidak memilih; hanya membersihkan pilihan yang ada
-    if (!sel.size) return;
+    // klik biasa: pilih satu baris saja (Ctrl+klik untuk memilih lebih dari satu)
+    if (sel.size === 1 && sel.has(id)) return;
     sel.clear();
-    anchor = null;
+    sel.add(id);
+    anchor = id;
   }
   draw();
 };
@@ -199,6 +200,18 @@ $('#set').onclick = () => invoke('open_settings');
 $('#pa').onclick = () => scope().filter((i) => i.status === 'running').forEach((i) => invoke('pause_download', { id: i.id }));
 $('#re').onclick = () => scope().filter((i) => ['paused', 'queued', 'error'].includes(i.status)).forEach((i) => invoke('resume_download', { id: i.id }));
 $('#de').onclick = () => removeMany(targets().map((i) => i.id));
+
+async function redo(id) {
+  const d = items.find((i) => i.id === id);
+  if (!d) return;
+  const r = await askBox({
+    title: 'Unduh ulang?',
+    text: d.status === 'done' ? `"${d.filename}" akan diunduh lagi dari awal dan file lama akan ditimpa.` : `"${d.filename}" akan diunduh lagi dari awal.`,
+    ok: 'Unduh ulang'
+  });
+  if (!r.ok) return;
+  try { await invoke('redownload', { id }); } catch (e) { await alertBox('Tidak bisa mengunduh ulang', String(e)); }
+}
 
 async function removeMany(ids) {
   if (!ids.length) return;
@@ -230,6 +243,7 @@ function showMenu(id, x, y) {
   if (d.status === 'running') list.push(['Jeda', 'pause', () => invoke('pause_download', { id })]);
   if (['paused', 'queued', 'error'].includes(d.status)) list.push(['Lanjutkan', 'play', () => invoke('resume_download', { id })]);
   if (d.status !== 'done') list.push(['Lihat progres', 'download', () => invoke('open_progress', { id })]);
+  if (d.status !== 'running') list.push(['Unduh ulang', 'refresh', () => redo(id)]);
   list.push(['Salin tautan', 'link', () => copyText(d.url)]);
   list.push(['Hapus', 'trash', () => removeMany([id]), 'del']);
   menuEl = document.createElement('div');
