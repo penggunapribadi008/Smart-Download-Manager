@@ -8,7 +8,7 @@ Satu-satunya JavaScript di proyek ini adalah ekstensi browser di `extensions/chr
 
 1. Unggah seluruh isi folder ini ke repositori GitHub (termasuk folder `.github`).
 2. Tab **Actions** → **Build Smart Download Manager** → **Run workflow**.
-3. Hasilnya di bagian **Artifacts**: `SmartDownloadManager.exe` dan zip-nya.
+3. Hasilnya langsung muncul di **Releases** sebagai Pre-release: satu installer `SmartDownloadManager-Setup.exe` (pasang ke Program Files (x86), ada shortcut dan uninstaller).
 
 Rilis: buat tag `v0.5.0` lalu push; otomatis jadi **Pre-release** di halaman Releases.
 

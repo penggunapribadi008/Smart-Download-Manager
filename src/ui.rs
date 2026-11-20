@@ -333,6 +333,63 @@ fn show_alert(ui: &MainWindow, title: &str, text: &str) {
     open_dialog(ui, title, text, "", "OK", false, false);
 }
 
+#[cfg(windows)]
+fn screen_size() -> (i32, i32) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetSystemMetrics(index: i32) -> i32;
+    }
+    unsafe { (GetSystemMetrics(0), GetSystemMetrics(1)) }
+}
+
+#[cfg(not(windows))]
+fn screen_size() -> (i32, i32) {
+    (1920, 1080)
+}
+
+/// Tengahkan jendela dialog di atas jendela utama (bila terlihat), jika tidak di tengah layar.
+fn center_window(win: &slint::Window) -> bool {
+    let size = win.size();
+    if size.width == 0 || size.height == 0 {
+        return false;
+    }
+    let main_rect = MAIN.with(|m| {
+        m.borrow().as_ref().and_then(|w| w.upgrade()).and_then(|ui| {
+            let mw = ui.window();
+            if mw.is_visible() && !mw.is_minimized() {
+                let (p, s) = (mw.position(), mw.size());
+                Some((p.x, p.y, s.width as i32, s.height as i32))
+            } else {
+                None
+            }
+        })
+    });
+    let (rx, ry, rw, rh) = main_rect.unwrap_or_else(|| {
+        let (sw, sh) = screen_size();
+        (0, 0, sw, sh)
+    });
+    let x = (rx + (rw - size.width as i32) / 2).max(0);
+    let y = (ry + (rh - size.height as i32) / 2).max(0);
+    win.set_position(slint::PhysicalPosition::new(x, y));
+    true
+}
+
+/// Tampilkan dialog; bila baru dibuka, letakkan di tengah jendela utama.
+pub fn show_centered<C: ComponentHandle>(c: &C) {
+    let fresh = !c.window().is_visible();
+    let _ = c.show();
+    c.window().set_minimized(false);
+    if fresh && !center_window(c.window()) {
+        // ukuran jendela belum tersedia tepat setelah show(); coba lagi sebentar kemudian
+        let weak = c.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(40), move || {
+            if let Some(c) = weak.upgrade() {
+                center_window(c.window());
+            }
+        });
+    }
+}
+
 pub fn show_window(ui: &MainWindow) {
     let _ = ui.show();
     ui.window().set_minimized(false);

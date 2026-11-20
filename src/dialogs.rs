@@ -462,8 +462,7 @@ pub fn open_new(req: Option<NewReq>) {
         create_new();
     }
     if let Some(w) = nwin() {
-        let _ = w.show();
-        w.window().set_minimized(false);
+        crate::ui::show_centered(&w);
     }
     if let Some(r) = req {
         apply_req(r);
@@ -665,8 +664,7 @@ fn wire_progress(win: &ProgressDialog, id: &str) {
 fn open_prog_window(id: &str, as_done: bool) {
     if let Some(shown) = PROG.with(|m| {
         m.borrow().get(id).map(|p| {
-            let _ = p.win.show();
-            p.win.window().set_minimized(false);
+            crate::ui::show_centered(&p.win);
         })
     }) {
         let _: () = shown;
@@ -685,7 +683,7 @@ fn open_prog_window(id: &str, as_done: bool) {
     } else {
         render(&mut p, &d);
     }
-    let _ = p.win.show();
+    crate::ui::show_centered(&p.win);
     PROG.with(|m| m.borrow_mut().insert(id.to_string(), p));
 }
 
@@ -989,8 +987,7 @@ pub fn open_media(req: NewReq) {
     mhint("Membaca info video…", false);
     set_media_dir();
     media_ready();
-    let _ = win.show();
-    win.window().set_minimized(false);
+    crate::ui::show_centered(&win);
 
     let (url, referer, cookies) = (req.url.clone(), req.referer.clone(), req.cookies.clone());
     let c = core().clone();
@@ -1035,8 +1032,7 @@ fn settings_alert(w: &SettingsDialog, title: &str, text: &str) {
 
 pub fn open_settings() {
     if let Some(w) = swin() {
-        let _ = w.show();
-        w.window().set_minimized(false);
+        crate::ui::show_centered(&w);
         return;
     }
     let Ok(win) = SettingsDialog::new() else { return };
@@ -1145,7 +1141,7 @@ pub fn open_settings() {
         let _ = slint::invoke_from_event_loop(|| SET.with(|m| *m.borrow_mut() = None));
         slint::CloseRequestResponse::HideWindow
     });
-    let _ = win.show();
+    crate::ui::show_centered(&win);
     SET.with(|m| *m.borrow_mut() = Some(win));
 }
 

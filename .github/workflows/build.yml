@@ -2,7 +2,7 @@ name: Build Smart Download Manager
 
 # Aplikasi native (Rust + Slint, tanpa WebView2/Node).
 # Jalan manual (Run workflow) atau saat push tag v*. Hasil langsung jadi Pre-release di Releases
-# (tanpa Artifacts, jadi tidak kena kuota penyimpanan artifact).
+# (tanpa Artifacts). Isi rilis: satu installer, SmartDownloadManager-Setup.exe.
 on:
   workflow_dispatch:
   push:
@@ -29,12 +29,22 @@ jobs:
       - name: Build (release)
         run: cargo build --release --target i686-pc-windows-msvc
 
-      - name: Siapkan berkas
+      - name: Buat installer
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path dist | Out-Null
           Copy-Item target/i686-pc-windows-msvc/release/sdm-native.exe dist/SmartDownloadManager.exe
-          Compress-Archive -Path dist/SmartDownloadManager.exe -DestinationPath dist/SmartDownloadManager-windows.zip -Force
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1).Matches.Groups[1].Value
+          $ver = $ver -replace '-.*$', ''
+          $mk = Get-Command makensis -ErrorAction SilentlyContinue
+          if (-not $mk) {
+            choco install nsis -y --no-progress
+            $env:PATH += ";C:\Program Files (x86)\NSIS"
+          }
+          if ($mk) { $mkpath = $mk.Source } else { $mkpath = "C:\Program Files (x86)\NSIS\makensis.exe" }
+          & $mkpath "/DVERSION=$ver" installer/installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis gagal" }
+          Remove-Item dist/SmartDownloadManager.exe
           Get-ChildItem dist | Format-Table Name, Length
 
       - name: Publish pra-release
@@ -42,8 +52,6 @@ jobs:
         with:
           tag_name: "${{ github.ref_type == 'tag' && github.ref_name || format('v0.5.0-build{0}', github.run_number) }}"
           name: "${{ github.ref_type == 'tag' && github.ref_name || format('Build otomatis {0}', github.run_number) }}"
-          files: |
-            dist/SmartDownloadManager.exe
-            dist/SmartDownloadManager-windows.zip
+          files: dist/SmartDownloadManager-Setup.exe
           prerelease: true
           generate_release_notes: true

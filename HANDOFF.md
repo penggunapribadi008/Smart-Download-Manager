@@ -114,6 +114,8 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 - 2026-11-20 (v0.5.0-dev, pembersihan): build native pertama gagal: `No exported type called 'ColorScheme' found in "std-widgets.slint"` (`ui/common.slint:1`). `ColorScheme` adalah enum bawaan Slint, bukan ekspor std-widgets; import diubah jadi `import { Palette } from "std-widgets.slint";`. Semua sisa Tauri/JS dihapus (`src-tauri/`, `src/` HTML/JS/CSS, `package.json`, workflow Tauri). Proyek native dipindah ke root, `include_bytes!` di `src/ext.rs` kini `"../extensions/..."`, workflow tunggal `.github/workflows/build.yml` (tag `v*`, pra-rilis). Belum dikompilasi di sandbox (tanpa jaringan): error Slint/Rust berikutnya mungkin muncul satu per satu dari log Actions.
 
+- 2026-11-20 (v0.5.0-dev, build native lolos): perbaikan dari uji Rama: (1) tray `MenuEvent::set_event_handler` harus `Fn`: id menu diklon di dalam handler (E0525). (2) Tidak ada installer: ditambah `installer/installer.nsi` (NSIS: Program Files (x86), shortcut desktop + Start Menu, uninstaller, entri Add/Remove Programs; data di %LOCALAPPDATA% dibiarkan saat uninstall). Workflow membuat `SmartDownloadManager-Setup.exe` dan hanya itu yang dilampirkan ke pra-rilis (zip dan exe lepas dihapus; tanpa Artifacts). (3) Dialog muncul di pojok kiri layar: `ui::show_centered` meletakkan dialog baru di tengah jendela utama (atau tengah layar bila utama tersembunyi/minimize), dipakai semua dialog di `dialogs.rs`. Belum diuji di Windows.
+
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)
 
