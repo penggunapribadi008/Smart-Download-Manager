@@ -375,7 +375,7 @@ fn center_window(win: &slint::Window) -> bool {
 }
 
 /// Tampilkan dialog; bila baru dibuka, letakkan di tengah jendela utama.
-pub fn show_centered<C: ComponentHandle>(c: &C) {
+pub fn show_centered<C: ComponentHandle + 'static>(c: &C) {
     let fresh = !c.window().is_visible();
     let _ = c.show();
     c.window().set_minimized(false);
