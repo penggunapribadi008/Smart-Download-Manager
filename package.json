@@ -1,6 +1,6 @@
 {
   "name": "smart-download-manager",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "private": true,
   "description": "Smart Download Manager — download manager multi-koneksi dengan resume dan integrasi browser",
   "scripts": {

@@ -371,6 +371,10 @@ impl Core {
             .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) SmartDownloadManager/0.1")
             .redirect(reqwest::redirect::Policy::limited(10))
             .connect_timeout(Duration::from_secs(20))
+            // HTTP/1.1: tiap segmen memakai koneksi TCP sendiri. Dengan HTTP/2 semua segmen berbagi satu
+            // koneksi, sehingga satu aliran yang macet bisa menahan unduhan (mis. berhenti di 7 dari 8 segmen).
+            .http1_only()
+            .tcp_keepalive(Some(Duration::from_secs(30)))
             .build()
             .expect("gagal membuat HTTP client");
         Arc::new(Core {
@@ -917,6 +921,15 @@ async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
     if ctrl.load(Ordering::SeqCst) != RUN {
         return; // dijeda
     }
+    // Jangan pernah menandai selesai bila masih ada segmen yang belum lengkap (mencegah file rusak)
+    let incomplete = core
+        .get(&id)
+        .map(|d| d.resumable && d.segments.iter().any(|s| s.done < s.end - s.start + 1))
+        .unwrap_or(false);
+    if incomplete {
+        mark_error(&core, &id, &ctrl, "Unduhan belum lengkap. Tekan Lanjutkan untuk mengunduh bagian yang kurang.".to_string());
+        return;
+    }
     if let Err(e) = finalize(&core, &id).await {
         mark_error(&core, &id, &ctrl, e);
         return;
@@ -925,6 +938,7 @@ async fn run_download(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
 }
 
 struct SegCtx {
+    size: u64,
     url: String,
     path: PathBuf,
     start: u64,
@@ -940,6 +954,7 @@ fn seg_ctx(core: &Core, id: &str, idx: usize) -> Option<SegCtx> {
     let e = m.get(id)?;
     let s = e.dl.segments.get(idx)?;
     Some(SegCtx {
+        size: e.dl.size,
         url: e.dl.url.clone(),
         path: work_path(&e.dl),
         start: s.start,
@@ -965,6 +980,11 @@ async fn run_segment(
         match segment_once(&core, &id, idx, &ctrl).await {
             Ok(()) => return Ok(()),
             Err(e) => {
+                // diawali "!" = kesalahan yang tidak akan sembuh dengan mengulang (mis. file di server berubah)
+                if let Some(msg) = e.strip_prefix('!') {
+                    let _ = ctrl.compare_exchange(RUN, PAUSE, Ordering::SeqCst, Ordering::SeqCst);
+                    return Err(msg.to_string());
+                }
                 attempt += 1;
                 if attempt > 10 {
                     // hentikan segmen lain; run_download akan menandai error
@@ -981,6 +1001,24 @@ async fn run_segment(
             }
         }
     }
+}
+
+/// Tulis sisa data di buffer ke disk, baru catat sebagai progres. Dengan begitu progres yang tersimpan
+/// tidak pernah lebih besar dari data yang benar-benar ada di file (penyebab file rusak setelah jeda/lanjut).
+async fn commit(
+    core: &Core,
+    id: &str,
+    idx: usize,
+    file: &mut tokio::fs::File,
+    pos: u64,
+    start: u64,
+    resumable: bool,
+) -> Result<(), String> {
+    file.flush()
+        .await
+        .map_err(|e| format!("Gagal menyimpan berkas: {}", e))?;
+    core.set_done(id, idx, pos - start, resumable);
+    Ok(())
 }
 
 async fn segment_once(
@@ -1009,16 +1047,48 @@ async fn segment_once(
     if let Some(k) = &c.cookies {
         req = req.header("Cookie", k.as_str());
     }
-    let mut resp = req
-        .send()
-        .await
-        .map_err(|e| format!("Gagal terhubung: {}", e))?;
+
+    // Menunggu jawaban server dibatasi 30 detik (sebelumnya tanpa batas: server yang menahan permintaan
+    // membuat unduhan macet selamanya), dan tetap responsif terhadap jeda.
+    let mut send = Box::pin(req.send());
+    let mut waited = Duration::ZERO;
+    let mut resp = loop {
+        match tokio::time::timeout(Duration::from_millis(250), &mut send).await {
+            Ok(r) => break r.map_err(|e| format!("Gagal terhubung: {}", e))?,
+            Err(_) => {
+                if ctrl.load(Ordering::SeqCst) != RUN {
+                    return Ok(());
+                }
+                waited += Duration::from_millis(250);
+                if waited >= Duration::from_secs(30) {
+                    return Err("Server tidak merespons (30 detik)".into());
+                }
+            }
+        }
+    };
     let st = resp.status().as_u16();
     if c.resumable && st != 206 {
         return Err("Server tidak mendukung unduhan bersegmen".into());
     }
     if !(200..300).contains(&st) {
         return Err(format!("Server menjawab HTTP {}", st));
+    }
+
+    // Pastikan server benar-benar mengirim bagian yang diminta dari file yang sama.
+    if c.resumable {
+        if let Some(cr) = resp.headers().get("content-range").and_then(|v| v.to_str().ok()) {
+            let rest = cr.trim().trim_start_matches("bytes").trim();
+            let (range, tot) = rest.split_once('/').unwrap_or((rest, "*"));
+            let rs = range.split('-').next().and_then(|x| x.trim().parse::<u64>().ok());
+            if matches!(rs, Some(x) if x != from) {
+                return Err("!Server mengirim bagian file yang salah. Hapus unduhan ini lalu unduh ulang.".into());
+            }
+            if let Ok(t) = tot.trim().parse::<u64>() {
+                if c.size > 0 && t != c.size {
+                    return Err("!Ukuran file di server berubah sejak unduhan dimulai. Hapus unduhan ini lalu unduh ulang.".into());
+                }
+            }
+        }
     }
 
     let mut file = tokio::fs::OpenOptions::new()
@@ -1032,17 +1102,31 @@ async fn segment_once(
         .map_err(|e| format!("Gagal memposisikan berkas: {}", e))?;
 
     let mut pos = from;
+    let mut unflushed: u64 = 0;
+    let mut last_commit = std::time::Instant::now();
+    let mut idle = Duration::ZERO;
     loop {
         if ctrl.load(Ordering::SeqCst) != RUN {
-            let _ = file.flush().await;
+            commit(core, id, idx, &mut file, pos, c.start, c.resumable).await?;
             return Ok(());
         }
-        let next = tokio::time::timeout(Duration::from_secs(30), resp.chunk()).await;
+        // tunggu data per 500 ms agar jeda langsung terasa; macet total tetap dibatasi 30 detik
+        let next = tokio::time::timeout(Duration::from_millis(500), resp.chunk()).await;
         match next {
-            Err(_) => return Err("Koneksi macet (tidak ada data 30 detik)".into()),
-            Ok(Err(e)) => return Err(format!("Koneksi terputus: {}", e)),
+            Err(_) => {
+                idle += Duration::from_millis(500);
+                if idle >= Duration::from_secs(30) {
+                    let _ = commit(core, id, idx, &mut file, pos, c.start, c.resumable).await;
+                    return Err("Koneksi macet (tidak ada data 30 detik)".into());
+                }
+            }
+            Ok(Err(e)) => {
+                let _ = commit(core, id, idx, &mut file, pos, c.start, c.resumable).await;
+                return Err(format!("Koneksi terputus: {}", e));
+            }
             Ok(Ok(None)) => break,
             Ok(Ok(Some(chunk))) => {
+                idle = Duration::ZERO;
                 let mut data: &[u8] = &chunk;
                 if c.resumable {
                     let remain = c.end + 1 - pos;
@@ -1057,7 +1141,7 @@ async fn segment_once(
                 if !wait.is_zero() {
                     wait_slice(ctrl, wait).await;
                     if ctrl.load(Ordering::SeqCst) != RUN {
-                        let _ = file.flush().await;
+                        commit(core, id, idx, &mut file, pos, c.start, c.resumable).await?;
                         return Ok(());
                     }
                 }
@@ -1065,16 +1149,19 @@ async fn segment_once(
                     .await
                     .map_err(|e| format!("Gagal menulis berkas: {}", e))?;
                 pos += data.len() as u64;
-                core.set_done(id, idx, pos - c.start, c.resumable);
+                unflushed += data.len() as u64;
+                if unflushed >= 256 * 1024 || last_commit.elapsed() >= Duration::from_millis(500) {
+                    commit(core, id, idx, &mut file, pos, c.start, c.resumable).await?;
+                    unflushed = 0;
+                    last_commit = std::time::Instant::now();
+                }
                 if c.resumable && pos > c.end {
                     break;
                 }
             }
         }
     }
-    file.flush()
-        .await
-        .map_err(|e| format!("Gagal menyimpan berkas: {}", e))?;
+    commit(core, id, idx, &mut file, pos, c.start, c.resumable).await?;
 
     if c.resumable {
         if pos <= c.end {

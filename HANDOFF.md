@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.1 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
+Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.2 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -77,6 +77,16 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   3. Dialog Unduh video langsung siap: ekstensi memanggil `POST /prefetch` saat kursor menyentuh tombol; app membaca info yt-dlp di latar belakang dan menyimpannya di cache (`media::probe_cached`, 10 menit, patungan dengan pemanggilan dialog). Prefetch dilewati bila yt-dlp/ffmpeg belum terpasang (agar tidak mengunduh ±100 MB hanya karena kursor lewat). Ekstensi juga mengirim judul halaman (`title`) sehingga nama file langsung terisi, dan tombol Mulai unduh aktif sejak dialog muncul (hanya mati bila info gagal dibaca).
   4. Tray dipisah: tray aplikasi ("main", ikon biru) hanya membuka jendela utama. Dialog progres/selesai yang diminimalkan punya tray sendiri (id `dialogs`, ikon hijau bulat `icons/tray-dialog.png`) yang muncul hanya saat ada dialog tersembunyi dan hilang saat semua sudah tampil/ditutup.
   Belum diuji di Windows (tidak bisa dikompilasi di sandbox). Titik yang perlu dicek bila build gagal: `remove_tray_by_id`/`tray_by_id` dengan argumen `&str` di `main.rs`.
+
+- 2026-11-20 (v0.4.2): dua temuan dari Rama:
+  1. Tanda + di tombol bulat tidak simetris: ikon dibungkus `<span>` inline sehingga ikut garis dasar teks. Perbaikan di style.css (`.rb [data-i]` grid + `svg{display:block}`).
+  2. Unduhan macet di 88% (= 7 dari 8 segmen selesai) lalu file rusak setelah jeda/lanjut. Perbaikan di `engine.rs`:
+     - `req.send()` tidak punya batas waktu, jadi server yang menahan permintaan membuat satu segmen macet selamanya. Kini batas 30 dtk lalu diulang otomatis; jeda juga langsung terasa (tunggu data per 500 ms).
+     - Client memakai `http1_only()` agar tiap segmen benar-benar koneksi TCP sendiri (dengan HTTP/2 semua segmen berbagi satu koneksi, satu aliran macet menahan yang lain).
+     - Progres (`done`) sebelumnya dicatat saat data baru masuk buffer, bukan saat sudah di disk. Karena file dialokasikan penuh di awal, data yang belum tertulis (mis. saat jeda/keluar/error) menjadi lubang berisi nol, dan lanjut menganggapnya sudah selesai. Kini `commit()` melakukan flush dulu baru mencatat progres (tiap 256 KB / 500 ms dan di semua jalur keluar).
+     - Respons 206 divalidasi: awal rentang harus sama dengan yang diminta dan total ukuran harus sama dengan ukuran saat unduhan dimulai; jika tidak, unduhan berhenti dengan pesan jelas (tidak diulang).
+     - Jaring pengaman: sebelum dipindah ke folder tujuan dan ditandai selesai, semua segmen harus lengkap.
+  Unduhan lama yang sudah terlanjur rusak tidak bisa diperbaiki: pakai menu titik tiga > Unduh ulang. Belum diuji di Windows.
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

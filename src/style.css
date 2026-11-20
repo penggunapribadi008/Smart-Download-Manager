@@ -52,7 +52,8 @@ h1{font-size:20px;font-weight:600;margin:0}
 .hd{display:flex;align-items:center;gap:12px;margin-top:10px}
 .chip{background:var(--bg);border:1px solid var(--line);color:var(--mute);border-radius:999px;padding:4px 12px;font-weight:500;font-size:12px}
 .rb{width:42px;height:42px;border-radius:50%;border:0;background:var(--side);color:var(--text);display:grid;place-items:center;padding:0}
-.rb svg{width:18px;height:18px}
+.rb [data-i]{display:grid;place-items:center;line-height:0}
+.rb svg{width:18px;height:18px;display:block}
 .rb:hover{background:var(--hover);filter:brightness(1.15)}
 .rb.pri{background:var(--acc);color:#fff;box-shadow:0 2px 8px rgba(36,107,253,.4)}
 .rb[disabled]{opacity:.4;pointer-events:none}
