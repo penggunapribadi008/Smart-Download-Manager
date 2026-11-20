@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Tauri 2 (Rust) + HTML/CSS/JS. Versi saat ini: 0.4.2 (pra-release sampai 0.3.1 sudah terbit atau segera terbit).
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 0.5.0-dev. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -111,6 +111,8 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 - 2026-11-20 (v0.5.0-dev, tahap 4 port native): workflow `.github/workflows/build-native.yml` (target i686-pc-windows-msvc seperti workflow Tauri, `cargo build --release` di `sdm-native/`, artifact `SmartDownloadManager.exe` + zip, tag `native-v*` untuk pra-rilis). Ikon .exe lewat `app.rc` + `embed-resource` (build.rs, hanya target Windows; `sdm-native/icons/icon.ico`). Tanpa installer: satu exe, ekstensi dan ikon tertanam.
   Folder Tauri (`src-tauri/`, `src/` lama, `package.json`, `build.yml`) SENGAJA belum dihapus: tunggu Rama menguji versi native. Setelah native lolos build dan dicoba: (1) pindahkan isi `sdm-native/` ke root (Cargo.toml, build.rs, app.rc, src/, ui/, icons/), (2) ubah `include_bytes!("../../extensions/...")` di `src/ext.rs` menjadi `"../extensions/..."`, (3) hapus `src-tauri/`, `src/` lama (HTML/JS/CSS), `package.json`, `.github/workflows/build.yml`, ganti `workspaces` di workflow native menjadi `". -> target"` dan hapus `working-directory`, (4) perbarui README. Belum dibuat: ikon tray untuk dialog yang diminimize (di native minimize = minimize jendela biasa), installer NSIS.
+
+- 2026-11-20 (v0.5.0-dev, pembersihan): build native pertama gagal: `No exported type called 'ColorScheme' found in "std-widgets.slint"` (`ui/common.slint:1`). `ColorScheme` adalah enum bawaan Slint, bukan ekspor std-widgets; import diubah jadi `import { Palette } from "std-widgets.slint";`. Semua sisa Tauri/JS dihapus (`src-tauri/`, `src/` HTML/JS/CSS, `package.json`, workflow Tauri). Proyek native dipindah ke root, `include_bytes!` di `src/ext.rs` kini `"../extensions/..."`, workflow tunggal `.github/workflows/build.yml` (tag `v*`, pra-rilis). Belum dikompilasi di sandbox (tanpa jaringan): error Slint/Rust berikutnya mungkin muncul satu per satu dari log Actions.
 
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)

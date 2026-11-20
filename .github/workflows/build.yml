@@ -1,5 +1,6 @@
 name: Build Smart Download Manager
 
+# Aplikasi native (Rust + Slint, tanpa WebView2/Node). Jalan manual atau saat push tag v*.
 on:
   workflow_dispatch:
   push:
@@ -15,31 +16,33 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 20
-
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: i686-pc-windows-msvc
 
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: "src-tauri -> target"
+          workspaces: ". -> target"
 
-      - name: Install dependencies
-        run: npm install
+      - name: Build (release)
+        run: cargo build --release --target i686-pc-windows-msvc
 
-      - name: Build
-        run: npm run build -- --target i686-pc-windows-msvc
+      - name: Siapkan berkas
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/i686-pc-windows-msvc/release/sdm-native.exe dist/SmartDownloadManager.exe
+          Compress-Archive -Path dist/SmartDownloadManager.exe -DestinationPath dist/SmartDownloadManager-windows.zip -Force
+          Get-ChildItem dist | Format-Table Name, Length
 
-      - name: Upload installer
+      - name: Upload
         continue-on-error: true
         uses: actions/upload-artifact@v4
         with:
           name: SmartDownloadManager-windows
           path: |
-            src-tauri/target/i686-pc-windows-msvc/release/bundle/nsis/*.exe
+            dist/SmartDownloadManager.exe
+            dist/SmartDownloadManager-windows.zip
           retention-days: 1
           if-no-files-found: error
 
@@ -47,6 +50,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: src-tauri/target/i686-pc-windows-msvc/release/bundle/nsis/*.exe
+          files: |
+            dist/SmartDownloadManager.exe
+            dist/SmartDownloadManager-windows.zip
           prerelease: true
           generate_release_notes: true

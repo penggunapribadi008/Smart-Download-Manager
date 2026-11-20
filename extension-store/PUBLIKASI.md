@@ -30,6 +30,6 @@ Chrome dan Edge tidak mengizinkan ekstensi dipasang diam-diam dari luar toko. Sa
 
 ## Setelah terbit
 1. Salin alamat halaman ekstensi di toko.
-2. Isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src-tauri/src/main.rs`.
+2. Isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src/main.rs`.
 3. Rilis versi baru. Di Pengaturan > Browser, tombol Chrome/Edge/Brave akan membuka halaman toko; pengguna cukup klik **Tambahkan**.
    Pairing token berjalan otomatis, tanpa folder atau token manual.

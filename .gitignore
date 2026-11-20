@@ -1,7 +1,4 @@
-node_modules/
-src-tauri/target/
-src-tauri/gen/
+target/
+dist/
 *.log
 .DS_Store
-sdm-native/target/
-sdm-native/Cargo.lock.bak

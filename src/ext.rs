@@ -6,16 +6,16 @@ use std::path::PathBuf;
 
 fn ext_files() -> Vec<(&'static str, &'static [u8])> {
     vec![
-        ("manifest.json", &include_bytes!("../../extensions/chromium/manifest.json")[..]),
-        ("background.js", &include_bytes!("../../extensions/chromium/background.js")[..]),
-        ("content.js", &include_bytes!("../../extensions/chromium/content.js")[..]),
-        ("popup.html", &include_bytes!("../../extensions/chromium/popup.html")[..]),
-        ("popup.js", &include_bytes!("../../extensions/chromium/popup.js")[..]),
-        ("options.html", &include_bytes!("../../extensions/chromium/options.html")[..]),
-        ("options.js", &include_bytes!("../../extensions/chromium/options.js")[..]),
-        ("icon16.png", &include_bytes!("../../extensions/chromium/icon16.png")[..]),
-        ("icon48.png", &include_bytes!("../../extensions/chromium/icon48.png")[..]),
-        ("icon128.png", &include_bytes!("../../extensions/chromium/icon128.png")[..]),
+        ("manifest.json", &include_bytes!("../extensions/chromium/manifest.json")[..]),
+        ("background.js", &include_bytes!("../extensions/chromium/background.js")[..]),
+        ("content.js", &include_bytes!("../extensions/chromium/content.js")[..]),
+        ("popup.html", &include_bytes!("../extensions/chromium/popup.html")[..]),
+        ("popup.js", &include_bytes!("../extensions/chromium/popup.js")[..]),
+        ("options.html", &include_bytes!("../extensions/chromium/options.html")[..]),
+        ("options.js", &include_bytes!("../extensions/chromium/options.js")[..]),
+        ("icon16.png", &include_bytes!("../extensions/chromium/icon16.png")[..]),
+        ("icon48.png", &include_bytes!("../extensions/chromium/icon48.png")[..]),
+        ("icon128.png", &include_bytes!("../extensions/chromium/icon128.png")[..]),
     ]
 }
 
