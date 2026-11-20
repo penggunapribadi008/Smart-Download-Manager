@@ -1,0 +1,516 @@
+import { ListView } from "std-widgets.slint";
+import { Th, ThemeCtl, Icons, Ico, CIco, ConfirmOverlay } from "common.slint";
+import { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData } from "dialogs.slint";
+export { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData, ThemeCtl }
+
+export struct RowData {
+    id: string,
+    name: string,
+    sub: string,
+    cat-icon: string,
+    size: string,
+    pct: float,
+    pct-text: string,
+    speed: string,
+    eta: string,
+    status: string,
+    status-text: string,
+    selected: bool,
+    quick-icon: string,
+    quick-tip: string,
+}
+
+export struct NavData {
+    label: string,
+    icon: string,
+    count: int,
+    on: bool,
+}
+
+component RoundBtn inherits Rectangle {
+    in property <string> icon;
+    in property <bool> primary: false;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 42px;
+    height: 42px;
+    border-radius: 21px;
+    opacity: enabled ? 1.0 : 0.4;
+    background: primary ? Th.acc : (ta.has-hover && enabled ? Th.hover : Th.side);
+    Ico {
+        width: 18px;
+        height: 18px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon;
+        tint: root.primary ? #ffffff : Th.text;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <NavData> d;
+    callback clicked();
+    height: 42px;
+    border-radius: 10px;
+    background: d.on ? Th.acc : (ta.has-hover ? Th.hover : transparent);
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 10px;
+        spacing: 13px;
+        alignment: stretch;
+        CIco {
+            size: 19px;
+            name: d.icon;
+            tint: d.on ? #ffffff : Th.mute;
+        }
+        Text {
+            text: d.label;
+            color: d.on ? #ffffff : Th.text;
+            font-size: 13.5px;
+            font-weight: d.on ? 600 : 400;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        Rectangle {
+            width: max(24px, cnt.preferred-width + 12px);
+            Rectangle {
+                height: 24px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 12px;
+                background: d.on ? #00000047 : Th.side;
+                cnt := Text {
+                    text: d.count;
+                    color: d.on ? #ffffff : Th.mute;
+                    font-size: 11px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    opacity: enabled ? 1.0 : 0.35;
+    background: ta.has-hover && enabled ? Th.hover : transparent;
+    HorizontalLayout {
+        padding-left: 10px;
+        spacing: 10px;
+        CIco {
+            size: 16px;
+            name: root.icon;
+            tint: root.danger ? Th.err : Th.mute;
+        }
+        Text {
+            text: root.label;
+            color: root.danger ? Th.err : Th.text;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component RowView inherits Rectangle {
+    in property <RowData> d;
+    callback row-clicked(bool, bool);
+    callback row-double-clicked();
+    callback quick();
+    callback menu(string);
+    height: 60px;
+    background: d.selected ? Th.sel : (rta.has-hover ? Th.hover : transparent);
+    border-radius: 8px;
+
+    rta := TouchArea {
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                root.row-clicked(e.modifiers.control, e.modifiers.shift);
+            }
+        }
+        double-clicked => { root.row-double-clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 8px;
+        spacing: 10px;
+        // nama file
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            min-width: 120px;
+            spacing: 12px;
+            CIco {
+                size: 22px;
+                name: d.cat-icon;
+                tint: Th.mute;
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 3px;
+                Text {
+                    text: d.name;
+                    color: Th.text;
+                    font-size: 13.5px;
+                    font-weight: 600;
+                    overflow: elide;
+                }
+                Text {
+                    text: d.sub;
+                    color: Th.mute;
+                    font-size: 11.5px;
+                    overflow: elide;
+                }
+            }
+        }
+        Text { width: 84px; text: d.size; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
+        // progress
+        HorizontalLayout {
+            width: 170px;
+            spacing: 8px;
+            Rectangle {
+                horizontal-stretch: 1;
+                Rectangle {
+                    height: 6px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 3px;
+                    background: Th.line;
+                    Rectangle {
+                        x: 0px;
+                        width: parent.width * clamp(d.pct, 0.0, 1.0);
+                        border-radius: 3px;
+                        background: d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "done" ? Th.ok : Th.acc));
+                    }
+                }
+            }
+            Text { width: 36px; text: d.pct-text; color: Th.text; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+        }
+        Text { width: 92px; text: d.speed; color: d.status == "running" ? Th.text : Th.mute; font-size: 12.5px; vertical-alignment: center; }
+        Text { width: 64px; text: d.eta; color: d.status == "running" ? Th.text : Th.mute; font-size: 12.5px; vertical-alignment: center; }
+        // status
+        Rectangle {
+            width: 92px;
+            Rectangle {
+                height: 24px;
+                width: min(parent.width, st.preferred-width + 20px);
+                x: 0px;
+                y: (parent.height - self.height) / 2;
+                border-radius: 12px;
+                background: d.status == "done" ? #12a15022 : (d.status == "error" ? #d92d2022 : (d.status == "paused" ? #d9770622 : (d.status == "running" ? #246bfd22 : Th.side)));
+                st := Text {
+                    text: d.status-text;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    font-size: 11.5px;
+                    font-weight: 600;
+                    color: d.status == "done" ? Th.ok : (d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "running" ? Th.acc : Th.mute)));
+                }
+            }
+        }
+        // aksi
+        HorizontalLayout {
+            width: 76px;
+            spacing: 4px;
+            alignment: end;
+            Rectangle {
+                width: 32px;
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 16px;
+                    background: qta.has-hover ? Th.hover : transparent;
+                    visible: d.quick-icon != "";
+                    Ico { width: 17px; height: 17px; x: 7.5px; y: 7.5px; name: d.quick-icon; tint: Th.text; }
+                    qta := TouchArea { clicked => { root.quick(); } }
+                }
+            }
+            Rectangle {
+                width: 32px;
+                Rectangle {
+                    width: 32px;
+                    height: 32px;
+                    y: (parent.height - self.height) / 2;
+                    border-radius: 16px;
+                    background: mta.has-hover ? Th.hover : transparent;
+                    Ico { width: 17px; height: 17px; x: 7.5px; y: 7.5px; name: "kebab"; tint: Th.text; }
+                    mta := TouchArea { clicked => { pop.show(); } }
+                pop := PopupWindow {
+                    x: -150px;
+                    y: 30px;
+                    width: 190px;
+                    height: 302px;
+                    Rectangle {
+                        background: Th.card;
+                        border-radius: 10px;
+                        border-width: 1px;
+                        border-color: Th.line;
+                        VerticalLayout {
+                            padding: 6px;
+                            spacing: 0px;
+                            MenuItem { icon: "file"; label: "Buka file"; enabled: d.status == "done"; clicked => { root.menu("open_file"); } }
+                            MenuItem { icon: "folder"; label: "Buka folder"; clicked => { root.menu("open_folder"); } }
+                            MenuItem { icon: "download"; label: "Lihat progres"; enabled: d.status != "done"; clicked => { root.menu("progress"); } }
+                            MenuItem { icon: "pause"; label: "Jeda"; enabled: d.status == "running"; clicked => { root.menu("pause"); } }
+                            MenuItem { icon: "play"; label: "Lanjutkan"; enabled: d.status == "paused" || d.status == "queued" || d.status == "error"; clicked => { root.menu("resume"); } }
+                            MenuItem { icon: "refresh"; label: "Unduh ulang"; enabled: d.status != "running"; clicked => { root.menu("redownload"); } }
+                            MenuItem { icon: "link"; label: "Salin tautan"; clicked => { root.menu("copy_link"); } }
+                            MenuItem { icon: "trash"; label: "Hapus"; danger: true; clicked => { root.menu("delete"); } }
+                        }
+                    }
+                }
+                }
+            }
+        }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "Smart Download Manager";
+    icon: @image-url("../icons/icon.png");
+    min-width: 960px;
+    min-height: 600px;
+    preferred-width: 1180px;
+    preferred-height: 760px;
+    background: Th.bg;
+
+    in property <[NavData]> nav-lib;
+    in property <[NavData]> nav-kind;
+    in property <[RowData]> rows;
+    in property <string> title-text: "Semua Unduhan";
+    in property <string> count-text;
+    in property <string> total-text: "—";
+    in property <string> speed-text: "0,0 MB/s";
+    in property <string> active-text;
+    in property <string> limit-text;
+    in property <bool> can-pause;
+    in property <bool> can-resume;
+    in property <bool> can-delete;
+
+    // dialog konfirmasi / peringatan
+    in property <bool> dlg-open;
+    in property <string> dlg-title;
+    in property <string> dlg-text;
+    in property <string> dlg-check;
+    in property <string> dlg-ok: "OK";
+    in property <bool> dlg-danger;
+    in property <bool> dlg-has-cancel: true;
+    in-out property <bool> dlg-checked;
+
+    callback nav-lib-clicked(int);
+    callback nav-kind-clicked(int);
+    callback row-clicked(int, bool, bool);
+    callback row-double-clicked(int);
+    callback row-quick(int);
+    callback row-menu(int, string);
+    callback add();
+    callback open-settings();
+    callback pause-all();
+    callback resume-all();
+    callback delete-selected();
+    callback select-all();
+    callback clear-selection();
+    callback search-changed(string);
+    callback dlg-confirm(bool);
+    callback dlg-cancel();
+
+    public function focus-list() { fs.focus(); }
+
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Delete) { root.delete-selected(); return accept; }
+            if (e.text == Key.Escape) { root.clear-selection(); return accept; }
+            if (e.modifiers.control && e.text == "a") { root.select-all(); return accept; }
+            if (e.modifiers.control && e.text == "n") { root.add(); return accept; }
+            if (e.modifiers.control && e.text == "k") { search.focus(); return accept; }
+            reject
+        }
+
+        VerticalLayout {
+            HorizontalLayout {
+                vertical-stretch: 1;
+                // sidebar
+                Rectangle {
+                    width: 232px;
+                    background: Th.bg;
+                    Rectangle { x: parent.width - 1px; width: 1px; background: Th.line; }
+                    VerticalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 22px;
+                        padding-bottom: 16px;
+                        spacing: 3px;
+                        HorizontalLayout { padding-left: 12px; Text { text: "PUSAT"; color: Th.mute; font-size: 11px; font-weight: 600; } }
+                        for n[i] in root.nav-lib : NavItem { d: n; clicked => { root.nav-lib-clicked(i); } }
+                        Rectangle { height: 14px; }
+                        Rectangle { height: 1px; background: Th.line; }
+                        Rectangle { height: 8px; }
+                        HorizontalLayout { padding-left: 12px; Text { text: "KATEGORI"; color: Th.mute; font-size: 11px; font-weight: 600; } }
+                        for n[i] in root.nav-kind : NavItem { d: n; clicked => { root.nav-kind-clicked(i); } }
+                        Rectangle { vertical-stretch: 1; }
+                        Rectangle {
+                            height: 66px;
+                            background: Th.card;
+                            border-radius: 12px;
+                            border-width: 1px;
+                            border-color: Th.line;
+                            HorizontalLayout {
+                                padding: 14px;
+                                spacing: 12px;
+                                CIco { size: 26px; name: "db"; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Text { text: "Total Unduhan"; color: Th.mute; font-size: 11.5px; }
+                                    Text { text: root.total-text; color: Th.text; font-size: 16px; font-weight: 600; }
+                                }
+                            }
+                        }
+                    }
+                }
+                // daftar
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    padding-left: 28px;
+                    padding-right: 20px;
+                    spacing: 0px;
+                    HorizontalLayout {
+                        padding-top: 18px;
+                        padding-bottom: 4px;
+                        spacing: 10px;
+                        alignment: end;
+                        RoundBtn { icon: "settings"; clicked => { root.open-settings(); } }
+                        Rectangle {
+                            width: 340px;
+                            height: 42px;
+                            border-radius: 21px;
+                            background: search.has-focus ? Th.bg : Th.side;
+                            border-width: 1px;
+                            border-color: search.has-focus ? Th.acc : transparent;
+                            HorizontalLayout {
+                                padding-left: 16px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                CIco { size: 17px; name: "search"; tint: Th.mute; }
+                                search := TextInput {
+                                    color: Th.text;
+                                    font-size: 13px;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    edited => { root.search-changed(self.text); }
+                                }
+                            }
+                            if search.text == "" && !search.has-focus : Text {
+                                x: 43px;
+                                text: "Cari nama file atau URL... (Ctrl+K)";
+                                color: Th.mute;
+                                font-size: 13px;
+                                vertical-alignment: center;
+                                height: parent.height;
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        spacing: 12px;
+                        Text { text: root.title-text; color: Th.text; font-size: 20px; font-weight: 600; vertical-alignment: center; }
+                        Rectangle {
+                            width: ct.preferred-width + 24px;
+                            Rectangle {
+                                height: 26px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 13px;
+                                border-width: 1px;
+                                border-color: Th.line;
+                                ct := Text { text: root.count-text; color: Th.mute; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        RoundBtn { icon: "plus"; primary: true; clicked => { root.add(); } }
+                        RoundBtn { icon: "play"; enabled: root.can-resume; clicked => { root.resume-all(); } }
+                        RoundBtn { icon: "pause"; enabled: root.can-pause; clicked => { root.pause-all(); } }
+                        RoundBtn { icon: "trash"; enabled: root.can-delete; clicked => { root.delete-selected(); } }
+                    }
+                    // kepala tabel
+                    HorizontalLayout {
+                        height: 40px;
+                        padding-left: 12px;
+                        padding-right: 8px;
+                        spacing: 10px;
+                        Text { text: "Nama File"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
+                        Text { width: 84px; text: "Ukuran"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        Text { width: 170px; text: "Progress"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        Text { width: 92px; text: "Kecepatan"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        Text { width: 64px; text: "ETA"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        Text { width: 92px; text: "Status"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        Rectangle { width: 76px; }
+                    }
+                    Rectangle { height: 1px; background: Th.line; }
+                    Rectangle {
+                        vertical-stretch: 1;
+                        if root.rows.length == 0 : VerticalLayout {
+                            alignment: center;
+                            spacing: 6px;
+                            HorizontalLayout { alignment: center; Ico { width: 40px; height: 40px; name: "download"; tint: Th.mute; } }
+                            Text { text: "Belum ada unduhan di sini"; color: Th.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
+                            Text { text: "Klik + (salin tautan dulu) atau unduh lewat ekstensi browser."; color: Th.mute; font-size: 12.5px; horizontal-alignment: center; }
+                        }
+                        ListView {
+                            for r[i] in root.rows : RowView {
+                                d: r;
+                                row-clicked(ctrl, shift) => { fs.focus(); root.row-clicked(i, ctrl, shift); }
+                                row-double-clicked => { root.row-double-clicked(i); }
+                                quick => { root.row-quick(i); }
+                                menu(a) => { root.row-menu(i, a); }
+                            }
+                        }
+                    }
+                }
+            }
+            // footer
+            Rectangle {
+                height: 34px;
+                background: Th.side;
+                Rectangle { y: 0px; height: 1px; background: Th.line; }
+                HorizontalLayout {
+                    padding-left: 18px;
+                    padding-right: 18px;
+                    spacing: 8px;
+                    CIco { size: 15px; name: "download"; tint: Th.mute; }
+                    Text { text: root.speed-text; color: Th.text; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                    Text { text: "·"; color: Th.mute; vertical-alignment: center; }
+                    Text { text: root.active-text; color: Th.mute; font-size: 12px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    Text { text: root.limit-text; color: Th.mute; font-size: 12px; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+
+    // overlay dialog
+    if root.dlg-open : ConfirmOverlay {
+        title: root.dlg-title;
+        text: root.dlg-text;
+        check: root.dlg-check;
+        ok-text: root.dlg-ok;
+        danger: root.dlg-danger;
+        has-cancel: root.dlg-has-cancel;
+        checked <=> root.dlg-checked;
+        confirm(c) => { root.dlg-confirm(c); }
+        cancel => { root.dlg-cancel(); }
+    }
+}

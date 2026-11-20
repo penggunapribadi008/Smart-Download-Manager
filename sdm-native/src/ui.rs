@@ -1,0 +1,718 @@
+//! Penghubung antara jendela Slint dan core. Seluruh state UI hidup di thread UI (thread_local);
+//! thread lain (engine, server) hanya memanggil `Host` yang meneruskan lewat `invoke_from_event_loop`.
+
+use crate::engine::{self, Core, Download, NewReq};
+use crate::host::{self, Host};
+use crate::sys;
+use slint::{ComponentHandle, ModelRc, Weak, VecModel};
+use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::collections::HashSet;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+slint::include_modules!();
+
+static CORE: OnceLock<Arc<Core>> = OnceLock::new();
+
+pub(crate) fn core() -> &'static Arc<Core> {
+    CORE.get().expect("core belum diinisialisasi")
+}
+
+// ---------- format teks (gaya id-ID) ----------
+
+fn nf(x: f64, d: usize) -> String {
+    format!("{:.*}", d, x).replace('.', ",")
+}
+
+pub(crate) fn fmt_size(b: u64) -> String {
+    let f = b as f64;
+    if b == 0 {
+        "—".into()
+    } else if b >= 1_073_741_824 {
+        format!("{} GB", nf(f / 1_073_741_824.0, 2))
+    } else if b >= 1_048_576 {
+        format!("{} MB", nf(f / 1_048_576.0, if b >= 104_857_600 { 0 } else { 1 }))
+    } else if b >= 1024 {
+        format!("{} KB", nf(f / 1024.0, 0))
+    } else {
+        format!("{} B", b)
+    }
+}
+
+pub(crate) fn fmt_speed(b: f64) -> String {
+    format!("{} MB/s", nf(b / 1_048_576.0, 1))
+}
+
+pub(crate) fn fmt_time(s: f64) -> String {
+    if !s.is_finite() || s < 0.0 {
+        return "—".into();
+    }
+    let s = s.round() as u64;
+    let (h, m, x) = (s / 3600, (s % 3600) / 60, s % 60);
+    if h > 0 {
+        format!("{}:{:02}:{:02}", h, m, x)
+    } else {
+        format!("{:02}:{:02}", m, x)
+    }
+}
+
+pub(crate) fn host_of(url: &str) -> String {
+    reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_string()))
+        .unwrap_or_else(|| "—".into())
+}
+
+pub(crate) const BASE_CATS: [(&str, &str, &str); 5] = [
+    ("compressed", "Compressed", "archive"),
+    ("program", "Program", "app"),
+    ("video", "Video", "video"),
+    ("music", "Music", "music"),
+    ("document", "Document", "file"),
+];
+
+fn cat_label(k: &str) -> String {
+    if let Some(n) = k.strip_prefix("c:") {
+        return n.to_string();
+    }
+    BASE_CATS.iter().find(|c| c.0 == k).map(|c| c.1.to_string()).unwrap_or_else(|| "Document".into())
+}
+
+pub(crate) fn cat_icon(k: &str) -> &'static str {
+    if k.starts_with("c:") {
+        return "folder";
+    }
+    BASE_CATS.iter().find(|c| c.0 == k).map(|c| c.2).unwrap_or("file")
+}
+
+pub(crate) fn status_text(s: &str) -> &'static str {
+    match s {
+        "running" => "Berjalan",
+        "paused" => "Dijeda",
+        "queued" => "Antrian",
+        "done" => "Selesai",
+        "error" => "Gagal",
+        _ => "—",
+    }
+}
+
+fn can_resume(s: &str) -> bool {
+    matches!(s, "paused" | "queued" | "error")
+}
+
+// ---------- state UI ----------
+
+enum Pending {
+    None,
+    Delete(Vec<String>),
+    Redo(String),
+}
+
+struct State {
+    items: Vec<Download>,
+    sel: HashSet<String>,
+    lib: String,
+    kind: String,
+    q: String,
+    anchor: Option<String>,
+    view_ids: Vec<String>,
+    pending: Pending,
+    last_sig: u64,
+    rows: Rc<VecModel<RowData>>,
+    nav_lib: Rc<VecModel<NavData>>,
+    nav_kind: Rc<VecModel<NavData>>,
+}
+
+thread_local! {
+    static MAIN: RefCell<Option<Weak<MainWindow>>> = RefCell::new(None);
+    static ST: RefCell<State> = RefCell::new(State {
+        items: Vec::new(),
+        sel: HashSet::new(),
+        lib: "all".into(),
+        kind: "all".into(),
+        q: String::new(),
+        anchor: None,
+        view_ids: Vec::new(),
+        pending: Pending::None,
+        last_sig: 0,
+        rows: Rc::new(VecModel::default()),
+        nav_lib: Rc::new(VecModel::default()),
+        nav_kind: Rc::new(VecModel::default()),
+    });
+}
+
+fn sig(list: &[Download]) -> u64 {
+    let mut h = DefaultHasher::new();
+    for d in list {
+        d.id.hash(&mut h);
+        d.status.hash(&mut h);
+        d.downloaded.hash(&mut h);
+        d.size.hash(&mut h);
+        (d.speed as u64).hash(&mut h);
+        d.filename.hash(&mut h);
+        d.error.hash(&mut h);
+    }
+    h.finish()
+}
+
+fn row_data(d: &Download, selected: bool) -> RowData {
+    let pct = if d.size > 0 {
+        (d.downloaded as f64 / d.size as f64).min(1.0)
+    } else if d.status == "done" {
+        1.0
+    } else {
+        0.0
+    };
+    let run = d.status == "running";
+    let eta = if run && d.speed > 0.0 && d.size > 0 {
+        fmt_time(d.size.saturating_sub(d.downloaded) as f64 / d.speed)
+    } else {
+        "—".into()
+    };
+    let speed_txt: String = if run { fmt_speed(d.speed) } else { "—".to_string() };
+    let (qi, qt) = match d.status.as_str() {
+        "running" => ("pause", "Jeda"),
+        "paused" => ("play", "Lanjutkan"),
+        "queued" => ("play", "Mulai"),
+        "error" => ("play", "Coba lagi"),
+        "done" => ("folder", "Buka folder"),
+        _ => ("", ""),
+    };
+    RowData {
+        id: d.id.clone().into(),
+        name: d.filename.clone().into(),
+        sub: format!("{} · {}", host_of(&d.url), cat_label(&d.category)).into(),
+        cat_icon: cat_icon(&d.category).into(),
+        size: fmt_size(d.size).into(),
+        pct: pct as f32,
+        pct_text: format!("{}%", (pct * 100.0).round() as u32).into(),
+        speed: speed_txt.into(),
+        eta: eta.into(),
+        status: d.status.clone().into(),
+        status_text: status_text(&d.status).into(),
+        selected,
+        quick_icon: qi.into(),
+        quick_tip: qt.into(),
+    }
+}
+
+/// Hitung ulang semua yang tampil dari state saat ini.
+fn refresh(ui: &MainWindow) {
+    ST.with(|st| {
+        let mut s = st.borrow_mut();
+        let q = s.q.clone();
+        let (lib, kind) = (s.lib.clone(), s.kind.clone());
+
+        let view: Vec<&Download> = s
+            .items
+            .iter()
+            .filter(|i| {
+                (lib == "all" || i.status == lib)
+                    && (kind == "all" || i.category == kind)
+                    && (q.is_empty() || i.filename.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
+            })
+            .collect();
+        let view_ids: Vec<String> = view.iter().map(|d| d.id.clone()).collect();
+        let rows: Vec<RowData> = view.iter().map(|d| row_data(d, s.sel.contains(&d.id))).collect();
+
+        let cnt = |f: &dyn Fn(&Download) -> bool| s.items.iter().filter(|d| f(d)).count() as i32;
+        let nav = |label: &str, icon: &str, count: i32, on: bool| NavData {
+            label: label.into(),
+            icon: icon.into(),
+            count,
+            on,
+        };
+        let nav_lib = vec![
+            nav("Semua", "home", s.items.len() as i32, lib == "all" && kind == "all"),
+            nav("Berjalan", "play", cnt(&|d| d.status == "running"), lib == "running"),
+            nav("Selesai", "check", cnt(&|d| d.status == "done"), lib == "done"),
+            nav("Antrian", "clock", cnt(&|d| d.status == "queued"), lib == "queued"),
+        ];
+        let nav_kind: Vec<NavData> = crate::dialogs::all_cats()
+            .iter()
+            .map(|c| nav(&c.label, c.icon, cnt(&|d| d.category == c.key), kind == c.key))
+            .collect();
+
+        let total: u64 = s.items.iter().filter(|d| d.status == "done").map(|d| d.size).sum();
+        let running: Vec<&Download> = s.items.iter().filter(|d| d.status == "running").collect();
+        let speed: f64 = running.iter().map(|d| d.speed).sum();
+
+        let targets: Vec<&Download> = s.items.iter().filter(|d| s.sel.contains(&d.id)).collect();
+        let scope: Vec<&Download> = if s.sel.is_empty() { s.items.iter().collect() } else { targets.clone() };
+
+        let title = if kind != "all" {
+            cat_label(&kind)
+        } else {
+            match lib.as_str() {
+                "running" => "Sedang Berjalan",
+                "done" => "Unduhan Selesai",
+                "queued" => "Antrian",
+                _ => "Semua Unduhan",
+            }
+            .to_string()
+        };
+        let count_text = format!(
+            "{} file{}",
+            view.len(),
+            if s.sel.is_empty() { String::new() } else { format!(" · {} dipilih", s.sel.len()) }
+        );
+        let limit = {
+            let g = core().settings.lock().unwrap();
+            if g.speed_limit {
+                let k = g.speed_kbps;
+                if k >= 1024 {
+                    format!("Batas kecepatan: {} MB/s", nf(k as f64 / 1024.0, if k % 1024 != 0 { 1 } else { 0 }))
+                } else {
+                    format!("Batas kecepatan: {} KB/s", k)
+                }
+            } else {
+                String::new()
+            }
+        };
+
+        ui.set_title_text(title.into());
+        ui.set_count_text(count_text.into());
+        ui.set_total_text(fmt_size(total).into());
+        ui.set_speed_text(fmt_speed(speed).into());
+        let active: String = if running.is_empty() {
+            "Tidak ada unduhan aktif".to_string()
+        } else {
+            format!("{} unduhan aktif", running.len())
+        };
+        ui.set_active_text(active.into());
+        ui.set_limit_text(limit.into());
+        ui.set_can_pause(scope.iter().any(|d| d.status == "running"));
+        ui.set_can_resume(scope.iter().any(|d| can_resume(&d.status)));
+        ui.set_can_delete(!targets.is_empty());
+
+        s.rows.set_vec(rows);
+        s.nav_lib.set_vec(nav_lib);
+        s.nav_kind.set_vec(nav_kind);
+        s.view_ids = view_ids;
+    });
+}
+
+/// Daftar baru dari engine (thread UI).
+fn apply_list(ui: &MainWindow, list: Vec<Download>) {
+    crate::dialogs::update_all(&list);
+    let changed = ST.with(|st| {
+        let mut s = st.borrow_mut();
+        let sg = sig(&list);
+        if sg == s.last_sig && !s.items.is_empty() {
+            return false;
+        }
+        s.last_sig = sg;
+        let ids: HashSet<&String> = list.iter().map(|d| &d.id).collect();
+        s.sel.retain(|id| ids.contains(id));
+        s.items = list;
+        true
+    });
+    if changed {
+        refresh(ui);
+    }
+}
+
+// ---------- dialog ----------
+
+fn open_dialog(ui: &MainWindow, title: &str, text: &str, check: &str, ok: &str, danger: bool, cancel: bool) {
+    ui.set_dlg_title(title.into());
+    ui.set_dlg_text(text.into());
+    ui.set_dlg_check(check.into());
+    ui.set_dlg_ok(ok.into());
+    ui.set_dlg_danger(danger);
+    ui.set_dlg_has_cancel(cancel);
+    ui.set_dlg_checked(false);
+    ui.set_dlg_open(true);
+}
+
+fn show_alert(ui: &MainWindow, title: &str, text: &str) {
+    ST.with(|st| st.borrow_mut().pending = Pending::None);
+    open_dialog(ui, title, text, "", "OK", false, false);
+}
+
+pub fn show_window(ui: &MainWindow) {
+    let _ = ui.show();
+    ui.window().set_minimized(false);
+}
+
+fn ask_delete(ui: &MainWindow, ids: Vec<String>) {
+    if ids.is_empty() {
+        return;
+    }
+    let many = ids.len() > 1;
+    let title = if many { format!("Hapus {} unduhan?", ids.len()) } else { "Hapus unduhan?".to_string() };
+    let text = if many {
+        "Unduhan yang dipilih akan dihapus dari daftar."
+    } else {
+        "Unduhan ini akan dihapus dari daftar."
+    };
+    ST.with(|st| st.borrow_mut().pending = Pending::Delete(ids));
+    open_dialog(ui, &title, text, "Hapus juga file dari disk", "Hapus", true, true);
+}
+
+fn ask_redo(ui: &MainWindow, id: &str) {
+    let Some(d) = core().get(id) else { return };
+    let text = if d.status == "done" {
+        format!("\"{}\" akan diunduh lagi dari awal dan file lama akan ditimpa.", d.filename)
+    } else {
+        format!("\"{}\" akan diunduh lagi dari awal.", d.filename)
+    };
+    ST.with(|st| st.borrow_mut().pending = Pending::Redo(id.to_string()));
+    open_dialog(ui, "Unduh ulang?", &text, "", "Unduh ulang", false, true);
+}
+
+// ---------- Host untuk UI Slint ----------
+
+#[derive(Default)]
+struct Shared {
+    latest: Mutex<Option<Vec<Download>>>,
+    scheduled: AtomicBool,
+}
+
+pub struct SlintHost {
+    ui: Mutex<Weak<MainWindow>>,
+    shared: Arc<Shared>,
+}
+
+impl SlintHost {
+    pub fn new(ui: Weak<MainWindow>) -> Arc<SlintHost> {
+        Arc::new(SlintHost { ui: Mutex::new(ui), shared: Arc::new(Shared::default()) })
+    }
+    fn weak(&self) -> Weak<MainWindow> {
+        self.ui.lock().unwrap().clone()
+    }
+}
+
+impl Host for SlintHost {
+    fn downloads_changed(&self, list: Vec<Download>) {
+        *self.shared.latest.lock().unwrap() = Some(list);
+        // gabungkan pembaruan beruntun menjadi satu pekerjaan di thread UI
+        if !self.shared.scheduled.swap(true, Ordering::SeqCst) {
+            let shared = self.shared.clone();
+            let w = self.weak();
+            let _ = slint::invoke_from_event_loop(move || {
+                shared.scheduled.store(false, Ordering::SeqCst);
+                let list = shared.latest.lock().unwrap().take();
+                if let (Some(list), Some(ui)) = (list, w.upgrade()) {
+                    apply_list(&ui, list);
+                }
+            });
+        }
+    }
+
+    fn tools_progress(&self, text: String) {
+        let _ = slint::invoke_from_event_loop(move || crate::dialogs::on_tools_progress(&text));
+    }
+
+    fn download_done(&self, id: &str) {
+        let id = id.to_string();
+        let _ = slint::invoke_from_event_loop(move || crate::dialogs::on_done(&id));
+    }
+
+    fn open_new_dialog(&self) {
+        let w = self.weak();
+        let _ = slint::invoke_from_event_loop(move || {
+            if w.upgrade().is_none() {
+                return;
+            }
+            let req = core().pending.lock().unwrap().take();
+            match req {
+                Some(r) if r.media.is_some() => crate::dialogs::open_media(r),
+                r => crate::dialogs::open_new(r),
+            }
+        });
+    }
+
+    fn open_media_dialog(&self) {
+        self.open_new_dialog();
+    }
+
+    fn show_main(&self) {
+        let w = self.weak();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = w.upgrade() {
+                show_window(&ui);
+            }
+        });
+    }
+}
+
+// ---------- pasang callback ----------
+
+fn selected_or_all(only: &dyn Fn(&str) -> bool) -> Vec<String> {
+    ST.with(|st| {
+        let s = st.borrow();
+        s.items
+            .iter()
+            .filter(|d| (s.sel.is_empty() || s.sel.contains(&d.id)) && only(&d.status))
+            .map(|d| d.id.clone())
+            .collect()
+    })
+}
+
+fn selected_ids() -> Vec<String> {
+    ST.with(|st| {
+        let s = st.borrow();
+        s.items.iter().filter(|d| s.sel.contains(&d.id)).map(|d| d.id.clone()).collect()
+    })
+}
+
+fn id_at(i: i32) -> Option<String> {
+    ST.with(|st| st.borrow().view_ids.get(i as usize).cloned())
+}
+
+/// 0 = ikut sistem, 1 = terang, 2 = gelap (dari pengaturan).
+pub(crate) fn theme_mode() -> i32 {
+    match core().settings.lock().unwrap().theme.as_str() {
+        "dark" => 2,
+        "light" => 1,
+        _ => 0,
+    }
+}
+
+pub(crate) fn apply_theme_main() {
+    if let Some(ui) = MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.upgrade())) {
+        ui.global::<ThemeCtl>().set_mode(theme_mode());
+    }
+}
+
+/// Hitung ulang jendela utama (mis. setelah pengaturan berubah).
+pub(crate) fn refresh_main() {
+    if let Some(ui) = MAIN.with(|m| m.borrow().as_ref().and_then(|w| w.upgrade())) {
+        refresh(&ui);
+    }
+}
+
+pub fn init(ui: &MainWindow, c: Arc<Core>) {
+    let _ = CORE.set(c);
+    MAIN.with(|m| *m.borrow_mut() = Some(ui.as_weak()));
+    ui.global::<ThemeCtl>().set_mode(theme_mode());
+
+    ST.with(|st| {
+        let s = st.borrow();
+        ui.set_rows(ModelRc::from(s.rows.clone()));
+        ui.set_nav_lib(ModelRc::from(s.nav_lib.clone()));
+        ui.set_nav_kind(ModelRc::from(s.nav_kind.clone()));
+    });
+    apply_list(ui, core().list());
+    refresh(ui);
+
+    // sidebar
+    let w = ui.as_weak();
+    ui.on_nav_lib_clicked(move |i| {
+        let key = ["all", "running", "done", "queued"].get(i as usize).copied().unwrap_or("all");
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            s.lib = key.into();
+            s.kind = "all".into();
+        });
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_nav_kind_clicked(move |i| {
+        if let Some(c) = crate::dialogs::all_cats().get(i as usize) {
+            ST.with(|st| {
+                let mut s = st.borrow_mut();
+                s.kind = c.key.clone();
+                s.lib = "all".into();
+            });
+            if let Some(ui) = w.upgrade() {
+                refresh(&ui);
+            }
+        }
+    });
+
+    // pilih baris: klik = satu, Ctrl = multi, Shift = rentang
+    let w = ui.as_weak();
+    ui.on_row_clicked(move |i, ctrl, shift| {
+        let Some(id) = id_at(i) else { return };
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            if ctrl {
+                if !s.sel.remove(&id) {
+                    s.sel.insert(id.clone());
+                }
+                s.anchor = Some(id);
+            } else if shift && s.anchor.is_some() {
+                let an = s.anchor.clone().unwrap();
+                let a = s.view_ids.iter().position(|x| *x == an);
+                let b = s.view_ids.iter().position(|x| *x == id);
+                if let (Some(a), Some(b)) = (a, b) {
+                    let ids: Vec<String> = s.view_ids[a.min(b)..=a.max(b)].to_vec();
+                    s.sel.clear();
+                    s.sel.extend(ids);
+                }
+            } else {
+                s.sel.clear();
+                s.sel.insert(id.clone());
+                s.anchor = Some(id);
+            }
+        });
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_double_clicked(move |i| {
+        let Some(id) = id_at(i) else { return };
+        if core().get(&id).map(|d| d.status == "done").unwrap_or(false) {
+            if let Err(e) = sys::open_file(core(), &id) {
+                if let Some(ui) = w.upgrade() {
+                    show_alert(&ui, "Tidak bisa dibuka", &e);
+                }
+            }
+        } else {
+            crate::dialogs::open_progress(&id);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_quick(move |i| {
+        let Some(id) = id_at(i) else { return };
+        let Some(d) = core().get(&id) else { return };
+        match d.status.as_str() {
+            "running" => core().pause(&id),
+            "done" => {
+                if let Err(e) = sys::open_folder(core(), &id) {
+                    if let Some(ui) = w.upgrade() {
+                        show_alert(&ui, "Tidak bisa dibuka", &e);
+                    }
+                }
+            }
+            s if can_resume(s) => engine::start(core(), &id),
+            _ => {}
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_row_menu(move |i, action| {
+        let Some(id) = id_at(i) else { return };
+        let Some(ui) = w.upgrade() else { return };
+        let alert_err = |r: Result<(), String>| {
+            if let Err(e) = r {
+                show_alert(&ui, "Tidak bisa dibuka", &e);
+            }
+        };
+        match action.as_str() {
+            "open_file" => alert_err(sys::open_file(core(), &id)),
+            "open_folder" => alert_err(sys::open_folder(core(), &id)),
+            "progress" => crate::dialogs::open_progress(&id),
+            "pause" => core().pause(&id),
+            "resume" => engine::start(core(), &id),
+            "redownload" => ask_redo(&ui, &id),
+            "copy_link" => {
+                if let Some(d) = core().get(&id) {
+                    let _ = arboard::Clipboard::new().and_then(|mut c| c.set_text(d.url));
+                }
+            }
+            "delete" => ask_delete(&ui, vec![id]),
+            _ => {}
+        }
+    });
+
+    // tombol atas
+    ui.on_add(move || {
+        // tautan di clipboard langsung terisi di dialog Unduhan baru
+        let text = arboard::Clipboard::new().ok().and_then(|mut c| c.get_text().ok()).unwrap_or_default();
+        let t = text.trim().to_string();
+        if t.starts_with("http://") || t.starts_with("https://") {
+            crate::dialogs::open_new(Some(NewReq { url: t, ..Default::default() }));
+        } else {
+            crate::dialogs::open_new(None);
+        }
+    });
+    ui.on_open_settings(move || crate::dialogs::open_settings());
+    ui.on_pause_all(move || {
+        for id in selected_or_all(&|s| s == "running") {
+            core().pause(&id);
+        }
+    });
+    ui.on_resume_all(move || {
+        for id in selected_or_all(&can_resume) {
+            engine::start(core(), &id);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_delete_selected(move || {
+        if let Some(ui) = w.upgrade() {
+            ask_delete(&ui, selected_ids());
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_select_all(move || {
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            let ids = s.view_ids.clone();
+            s.sel.extend(ids);
+        });
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_clear_selection(move || {
+        let had = ST.with(|st| {
+            let mut s = st.borrow_mut();
+            let had = !s.sel.is_empty();
+            s.sel.clear();
+            s.anchor = None;
+            had
+        });
+        if had {
+            if let Some(ui) = w.upgrade() {
+                refresh(&ui);
+            }
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_search_changed(move |t| {
+        ST.with(|st| st.borrow_mut().q = t.to_lowercase());
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
+        }
+    });
+
+    // dialog
+    let w = ui.as_weak();
+    ui.on_dlg_confirm(move |checked| {
+        let Some(ui) = w.upgrade() else { return };
+        let p = ST.with(|st| std::mem::replace(&mut st.borrow_mut().pending, Pending::None));
+        ui.set_dlg_open(false);
+        match p {
+            Pending::Delete(ids) => {
+                ST.with(|st| {
+                    let mut s = st.borrow_mut();
+                    for id in &ids {
+                        s.sel.remove(id);
+                    }
+                });
+                let c = core().clone();
+                host::spawn(async move {
+                    for id in &ids {
+                        c.remove(id, checked).await;
+                    }
+                });
+                refresh(&ui);
+            }
+            Pending::Redo(id) => {
+                if let Err(e) = engine::redownload(core(), &id) {
+                    show_alert(&ui, "Tidak bisa mengunduh ulang", &e);
+                }
+            }
+            Pending::None => {}
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_dlg_cancel(move || {
+        ST.with(|st| st.borrow_mut().pending = Pending::None);
+        if let Some(ui) = w.upgrade() {
+            ui.set_dlg_open(false);
+        }
+    });
+}
