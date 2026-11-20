@@ -25,32 +25,6 @@ npm run dev      # mode pengembangan
 npm run build    # buat installer
 ```
 
-## Versi native (v0.5.0-dev, folder `sdm-native/`)
-
-Versi baru tanpa WebView2/Node: seluruh aplikasi Rust, tampilan memakai Slint (renderer software, ringan).
-Satu file `.exe` (ikon dan ekstensi browser sudah tertanam), tanpa installer.
-Versi Tauri di `src-tauri/` tetap ada sampai versi native selesai diuji.
-
-Build tanpa install apa pun: tab **Actions** → **Build Smart Download Manager (native)** → **Run workflow**.
-Hasilnya di **Artifacts**: `SmartDownloadManager.exe` dan zip-nya. Jika build gagal, salin pesan error merah dari log ke Claude.
-
-Lokal (opsional, butuh Rust stable): `cd sdm-native` lalu `cargo check` atau `cargo run`.
-Rilis lewat tag `native-v0.5.0` (otomatis jadi pra-rilis di Releases).
-
-Isi `sdm-native/`:
-
-```
-src/engine.rs    engine unduhan (sama dengan versi Tauri, dilepas dari AppHandle lewat trait Host)
-src/media.rs     yt-dlp / ffmpeg / deno
-src/server.rs    server lokal untuk ekstensi (+ GET /show agar instance kedua menampilkan jendela)
-src/host.rs      trait Host + runtime tokio
-src/ui.rs        jendela utama + SlintHost
-src/dialogs.rs   dialog Unduhan baru, Progres/Selesai, Unduh video, Pengaturan
-src/sys.rs       buka file/folder, autostart (reg.exe), buka browser
-src/ext.rs       pasang ekstensi browser (berkas di-embed dari ../extensions/chromium)
-ui/*.slint       tampilan (main, dialogs, common) dan ui/icons/*.svg
-```
-
 ## Memasang ekstensi browser (Chrome / Edge / Brave)
 
 Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi dan membuka halaman ekstensi browser.

@@ -3,5 +3,3 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 .DS_Store
-sdm-native/target/
-sdm-native/Cargo.lock.bak
