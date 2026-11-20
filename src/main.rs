@@ -78,6 +78,9 @@ fn main() {
     MenuEvent::set_event_handler(Some(move |e: MenuEvent| {
         let (w, c) = (w.lock().unwrap().clone(), c.clone());
         let id = e.id;
+        // handler harus Fn: klon id ke dalam closure agar tidak dipindahkan keluar
+        let (id_open, id_pause, id_resume, id_quit) =
+            (id_open.clone(), id_pause.clone(), id_resume.clone(), id_quit.clone());
         let _ = slint::invoke_from_event_loop(move || {
             if id == id_open {
                 if let Some(ui) = w.upgrade() {
