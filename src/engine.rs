@@ -128,6 +128,9 @@ pub struct NewReq {
     /// judul halaman dari browser; dipakai sebagai nama file sementara sebelum info video selesai dibaca
     #[serde(default)]
     pub title: Option<String>,
+    /// tautan media langsung yang terdeteksi di halaman (cadangan bila yt-dlp tidak mengenali situsnya)
+    #[serde(default)]
+    pub candidates: Vec<String>,
 }
 
 #[derive(Clone, Serialize)]

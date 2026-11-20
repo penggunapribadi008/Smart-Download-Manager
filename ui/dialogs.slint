@@ -61,6 +61,8 @@ component IconBtn inherits Rectangle {
 
 // ===================== Unduhan baru =====================
 export component NewDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
     title: "Unduhan baru";
     icon: @image-url("../icons/icon.png");
     min-width: 560px;
@@ -294,6 +296,8 @@ export component NewDialog inherits Window {
 
 // ===================== Progres / Selesai =====================
 export component ProgressDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
     in property <bool> done;
     in property <string> file-icon: "file";
     in property <string> file-name;
@@ -466,6 +470,8 @@ export component ProgressDialog inherits Window {
 
 // ===================== Unduh video / audio =====================
 export component MediaDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
     title: "Unduh video";
     icon: @image-url("../icons/icon.png");
     min-width: 560px;
@@ -616,6 +622,8 @@ component STab inherits Rectangle {
 }
 
 export component SettingsDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
     title: "Pengaturan";
     icon: @image-url("../icons/icon.png");
     min-width: 680px;

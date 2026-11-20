@@ -116,15 +116,27 @@
     panel.querySelectorAll('[data-k]').forEach((b) => { b.onclick = () => send({ kind: b.dataset.k }); });
   }
 
+  // alamat video langsung (bukan blob:) dari elemen <video> terbaik; cadangan untuk situs yang tidak dikenal yt-dlp
+  function pageSrcs() {
+    const out = [];
+    const v = current || bestVideo();
+    if (v) {
+      const add = (u) => { if (u && /^https?:/i.test(u) && !out.includes(u)) out.push(u); };
+      add(v.currentSrc); add(v.src);
+      v.querySelectorAll('source').forEach((s) => add(s.src));
+    }
+    return out;
+  }
+
   async function send(opts) {
-    panel.innerHTML = '<div class="msg">Mengirim…</div>';
+    closePanel(); // tanpa pesan "Terkirim": dialog di aplikasi sudah jadi tandanya
     let res = null;
-    try { res = await chrome.runtime.sendMessage({ type: 'media', title: document.title, ...opts }); } catch (e) { res = { ok: false, error: 'Ekstensi tidak merespons.' }; }
-    if (res && res.ok) {
-      panel.innerHTML = '<div class="msg">Terkirim ✓</div>';
-      setTimeout(() => closePanel(), 900);
-    } else {
+    try { res = await chrome.runtime.sendMessage({ type: 'media', title: document.title, srcs: pageSrcs(), ...opts }); } catch (e) { res = { ok: false, error: 'Ekstensi tidak merespons.' }; }
+    if (!(res && res.ok)) {
+      panelOpen = true;
+      panel.style.display = 'block';
       panel.innerHTML = `<div class="msg bad">${esc((res && res.error) || 'Gagal mengirim.')}</div>`;
+      setTimeout(() => closePanel(), 3500);
     }
   }
 

@@ -462,7 +462,7 @@ pub fn open_new(req: Option<NewReq>) {
         create_new();
     }
     if let Some(w) = nwin() {
-        crate::ui::show_centered(&w);
+        crate::ui::show_centered(&w, NewDialog::set_top_most);
     }
     if let Some(r) = req {
         apply_req(r);
@@ -664,7 +664,7 @@ fn wire_progress(win: &ProgressDialog, id: &str) {
 fn open_prog_window(id: &str, as_done: bool) {
     if let Some(shown) = PROG.with(|m| {
         m.borrow().get(id).map(|p| {
-            crate::ui::show_centered(&p.win);
+            crate::ui::show_centered(&p.win, ProgressDialog::set_top_most);
         })
     }) {
         let _: () = shown;
@@ -683,7 +683,7 @@ fn open_prog_window(id: &str, as_done: bool) {
     } else {
         render(&mut p, &d);
     }
-    crate::ui::show_centered(&p.win);
+    crate::ui::show_centered(&p.win, ProgressDialog::set_top_most);
     PROG.with(|m| m.borrow_mut().insert(id.to_string(), p));
 }
 
@@ -959,6 +959,10 @@ fn create_media() {
     });
 }
 
+fn title_for_candidates(req: &NewReq) -> String {
+    req.title.clone().unwrap_or_default().trim().to_string()
+}
+
 /// Buka dialog Unduh video/audio untuk permintaan `req` (req.media = "mp4" | "mp3").
 pub fn open_media(req: NewReq) {
     if MEDIA.with(|m| m.borrow().is_none()) {
@@ -987,13 +991,41 @@ pub fn open_media(req: NewReq) {
     mhint("Membaca info video…", false);
     set_media_dir();
     media_ready();
-    crate::ui::show_centered(&win);
+    crate::ui::show_centered(&win, MediaDialog::set_top_most);
 
     let (url, referer, cookies) = (req.url.clone(), req.referer.clone(), req.cookies.clone());
+    let candidates = req.candidates.clone();
+    let page_title = title_for_candidates(&req);
     let c = core().clone();
     let weak = win.as_weak();
     host::spawn(async move {
-        let r = media::probe_cached(&c, &url, referer, cookies).await;
+        let mut r = media::probe_cached(&c, &url, referer.clone(), cookies.clone()).await;
+        // Situs yang tidak dikenal yt-dlp: coba tautan video langsung yang terdeteksi di halaman
+        if let Err(first) = r.clone() {
+            let mut found = false;
+            for cand in candidates.iter().take(6) {
+                let cref = referer.clone().or_else(|| Some(url.clone()));
+                if let Ok(mut info) = media::probe_cached(&c, cand, cref, cookies.clone()).await {
+                    if !page_title.is_empty() {
+                        info.title = page_title.clone();
+                    }
+                    let (cand2, w2) = (cand.clone(), weak.clone());
+                    let _ = w2.upgrade_in_event_loop(move |_| {
+                        mst(|s| {
+                            if s.gen == gen {
+                                s.url = cand2;
+                            }
+                        });
+                    });
+                    r = Ok(info);
+                    found = true;
+                    break;
+                }
+            }
+            if !found && first.contains("belum didukung") {
+                r = Err("Situs ini belum didukung dan tidak ada tautan video langsung yang bisa dibaca di halaman ini (mungkin dilindungi).".to_string());
+            }
+        }
         let thumb = r.as_ref().ok().map(|i| i.thumbnail.clone()).filter(|t| !t.is_empty());
         let _ = weak.upgrade_in_event_loop(move |_| apply_media_info(gen, r));
         if let Some(t) = thumb {
@@ -1032,7 +1064,7 @@ fn settings_alert(w: &SettingsDialog, title: &str, text: &str) {
 
 pub fn open_settings() {
     if let Some(w) = swin() {
-        crate::ui::show_centered(&w);
+        crate::ui::show_centered(&w, SettingsDialog::set_top_most);
         return;
     }
     let Ok(win) = SettingsDialog::new() else { return };
@@ -1141,7 +1173,7 @@ pub fn open_settings() {
         let _ = slint::invoke_from_event_loop(|| SET.with(|m| *m.borrow_mut() = None));
         slint::CloseRequestResponse::HideWindow
     });
-    crate::ui::show_centered(&win);
+    crate::ui::show_centered(&win, SettingsDialog::set_top_most);
     SET.with(|m| *m.borrow_mut() = Some(win));
 }
 

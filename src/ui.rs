@@ -375,10 +375,21 @@ fn center_window(win: &slint::Window) -> bool {
 }
 
 /// Tampilkan dialog; bila baru dibuka, letakkan di tengah jendela utama.
-pub fn show_centered<C: ComponentHandle + 'static>(c: &C) {
+pub fn show_centered<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool)) {
     let fresh = !c.window().is_visible();
+    // Naikkan ke paling depan: nyalakan "selalu di atas" sebentar, lalu lepas lagi
+    // supaya dialog tidak menutupi aplikasi lain selamanya.
+    set_top(c, true);
     let _ = c.show();
     c.window().set_minimized(false);
+    {
+        let weak = c.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
+            if let Some(c) = weak.upgrade() {
+                set_top(&c, false);
+            }
+        });
+    }
     if fresh && !center_window(c.window()) {
         // ukuran jendela belum tersedia tepat setelah show(); coba lagi sebentar kemudian
         let weak = c.as_weak();

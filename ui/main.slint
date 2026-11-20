@@ -332,6 +332,8 @@ export component MainWindow inherits Window {
     public function focus-list() { fs.focus(); }
 
     fs := FocusScope {
+        // latar paling belakang: klik di area kosong mana pun menghapus pilihan
+        TouchArea { clicked => { root.clear-selection(); } }
         key-pressed(e) => {
             if (e.text == Key.Delete) { root.delete-selected(); return accept; }
             if (e.text == Key.Escape) { root.clear-selection(); return accept; }
@@ -460,7 +462,7 @@ export component MainWindow inherits Window {
                         Rectangle { width: 76px; }
                     }
                     Rectangle { height: 1px; background: Th.line; }
-                    Rectangle {
+                    lst := Rectangle {
                         vertical-stretch: 1;
                         if root.rows.length == 0 : VerticalLayout {
                             alignment: center;
@@ -476,6 +478,11 @@ export component MainWindow inherits Window {
                                 row-double-clicked => { root.row-double-clicked(i); }
                                 quick => { root.row-quick(i); }
                                 menu(a) => { root.row-menu(i, a); }
+                            }
+                            // sisa ruang kosong di bawah baris: klik = hapus pilihan
+                            Rectangle {
+                                height: max(0px, lst.height - root.rows.length * 60px);
+                                TouchArea { clicked => { root.clear-selection(); } }
                             }
                         }
                     }

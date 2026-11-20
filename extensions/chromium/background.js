@@ -95,6 +95,19 @@ async function sendMedia(m, sender) {
   if (!(await appAlive(c))) return { ok: false, error: 'Aplikasi Smart Download Manager belum berjalan.' };
   const payload = { url, referer: tabUrl || null, cookies: await cookieHeader(url), title: (m.title || (sender.tab && sender.tab.title) || '').slice(0, 200) };
   if (!m.direct) payload.media = m.kind === 'mp3' ? 'mp3' : 'mp4';
+  // tautan video langsung (dari elemen <video> dan permintaan jaringan halaman) sebagai cadangan
+  const cand = [];
+  const addCand = (u) => { if (u && /^https?:/i.test(u) && u !== url && !cand.includes(u)) cand.push(u); };
+  (m.srcs || []).forEach(addCand);
+  const seen = sender.tab && detected.get(sender.tab.id);
+  if (seen) {
+    const rank = { m3u8: 0, mpd: 1, mp4: 2, webm: 3, mkv: 4, flv: 5 };
+    [...seen.values()].reverse()
+      .sort((a, b) => (rank[a.type] ?? 9) - (rank[b.type] ?? 9))
+      .forEach((d) => addCand(d.url));
+  }
+  if (cand.length) payload.candidates = cand.slice(0, 8);
+  if (sender.url && sender.url !== tabUrl) payload.referer = sender.url; // video di dalam iframe: referer = alamat iframe
   try {
     return { ok: await send(payload, m.direct ? '/download' : '/media') };
   } catch (e) {
