@@ -471,7 +471,7 @@ export component MainWindow inherits Window {
                             Text { text: "Belum ada unduhan di sini"; color: Th.text; font-size: 15px; font-weight: 600; horizontal-alignment: center; }
                             Text { text: "Klik + (salin tautan dulu) atau unduh lewat ekstensi browser."; color: Th.mute; font-size: 12.5px; horizontal-alignment: center; }
                         }
-                        ListView {
+                        lv := ListView {
                             for r[i] in root.rows : RowView {
                                 d: r;
                                 row-clicked(ctrl, shift) => { fs.focus(); root.row-clicked(i, ctrl, shift); }
@@ -479,11 +479,14 @@ export component MainWindow inherits Window {
                                 quick => { root.row-quick(i); }
                                 menu(a) => { root.row-menu(i, a); }
                             }
-                            // sisa ruang kosong di bawah baris: klik = hapus pilihan
-                            Rectangle {
-                                height: max(0px, lst.height - root.rows.length * 60px);
-                                TouchArea { clicked => { root.clear-selection(); } }
-                            }
+                        }
+                        // sisa ruang kosong di bawah baris terakhir: klik = hapus pilihan
+                        TouchArea {
+                            x: 0px;
+                            y: max(0px, root.rows.length * 60px + lv.viewport-y);
+                            width: parent.width;
+                            height: max(0px, parent.height - self.y);
+                            clicked => { root.clear-selection(); }
                         }
                     }
                 }
