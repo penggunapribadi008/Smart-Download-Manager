@@ -1,6 +1,8 @@
 name: Build Smart Download Manager
 
-# Aplikasi native (Rust + Slint, tanpa WebView2/Node). Jalan manual atau saat push tag v*.
+# Aplikasi native (Rust + Slint, tanpa WebView2/Node).
+# Jalan manual (Run workflow) atau saat push tag v*. Hasil langsung jadi Pre-release di Releases
+# (tanpa Artifacts, jadi tidak kena kuota penyimpanan artifact).
 on:
   workflow_dispatch:
   push:
@@ -35,21 +37,11 @@ jobs:
           Compress-Archive -Path dist/SmartDownloadManager.exe -DestinationPath dist/SmartDownloadManager-windows.zip -Force
           Get-ChildItem dist | Format-Table Name, Length
 
-      - name: Upload
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: SmartDownloadManager-windows
-          path: |
-            dist/SmartDownloadManager.exe
-            dist/SmartDownloadManager-windows.zip
-          retention-days: 1
-          if-no-files-found: error
-
-      - name: Publish pra-release (hanya saat tag)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish pra-release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('v0.5.0-build{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Build otomatis #{0}', github.run_number) }}
           files: |
             dist/SmartDownloadManager.exe
             dist/SmartDownloadManager-windows.zip
