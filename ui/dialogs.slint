@@ -668,7 +668,7 @@ export component SettingsDialog inherits Window {
                 VerticalLayout {
                     padding: 14px;
                     spacing: 4px;
-                    alignment: start;
+                    alignment: LayoutAlignment.start;
                     STab { icon: "settings"; label: "Umum"; on: root.tab == 0; clicked => { root.tab = 0; } }
                     STab { icon: "download"; label: "Unduhan"; on: root.tab == 1; clicked => { root.tab = 1; } }
                     STab { icon: "folder"; label: "Folder"; on: root.tab == 2; clicked => { root.tab = 2; } }
@@ -823,7 +823,7 @@ export component QuickDialog inherits Window {
             VerticalLayout {
                 width: 120px;
                 spacing: 6px;
-                alignment: start;
+                alignment: LayoutAlignment.start;
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
@@ -860,7 +860,7 @@ export component QuickDialog inherits Window {
             VerticalLayout {
                 horizontal-stretch: 1;
                 spacing: 4px;
-                alignment: start;
+                alignment: LayoutAlignment.start;
                 Text {
                     text: root.file-name;
                     color: Th.text;

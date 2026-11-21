@@ -483,7 +483,7 @@ export component MainWindow inherits Window {
                         // sisa ruang kosong di bawah baris terakhir: klik = hapus pilihan
                         TouchArea {
                             x: 0px;
-                            y: max(0px, root.rows.length * 60px + lv.viewport-y);
+                            y: max(0px, root.rows.length * 60px + lv.content-y);
                             width: parent.width;
                             height: max(0px, parent.height - self.y);
                             clicked => { root.clear-selection(); }
