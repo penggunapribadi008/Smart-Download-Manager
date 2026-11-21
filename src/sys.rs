@@ -139,3 +139,75 @@ pub fn open_in_browser(exe: &str, url: &str) {
         let _ = (exe, url);
     }
 }
+
+// ---- bantuan jendela Win32 (untuk daftar kategori yang tampil sebagai jendela terpisah) ----
+
+#[cfg(windows)]
+mod w32 {
+    #[repr(C)]
+    pub struct Pt {
+        pub x: i32,
+        pub y: i32,
+    }
+    #[link(name = "user32")]
+    extern "system" {
+        pub fn FindWindowW(class: *const u16, title: *const u16) -> isize;
+        pub fn GetForegroundWindow() -> isize;
+        pub fn SetForegroundWindow(h: isize) -> i32;
+        pub fn ClientToScreen(h: isize, p: *mut Pt) -> i32;
+    }
+}
+
+/// Handle jendela berjudul `title` (0 bila tidak ada).
+pub fn find_window(title: &str) -> isize {
+    #[cfg(windows)]
+    {
+        let w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+        unsafe { w32::FindWindowW(std::ptr::null(), w.as_ptr()) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = title;
+        0
+    }
+}
+
+pub fn foreground_window() -> isize {
+    #[cfg(windows)]
+    unsafe {
+        w32::GetForegroundWindow()
+    }
+    #[cfg(not(windows))]
+    0
+}
+
+pub fn set_foreground(h: isize) {
+    #[cfg(windows)]
+    unsafe {
+        w32::SetForegroundWindow(h);
+    }
+    #[cfg(not(windows))]
+    let _ = h;
+}
+
+/// Titik kiri-atas area klien jendela `h` dalam piksel layar.
+pub fn client_origin(h: isize) -> Option<(i32, i32)> {
+    #[cfg(windows)]
+    {
+        if h == 0 {
+            return None;
+        }
+        let mut p = w32::Pt { x: 0, y: 0 };
+        let ok = unsafe { w32::ClientToScreen(h, &mut p) };
+        if ok != 0 {
+            Some((p.x, p.y))
+        } else {
+            None
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = h;
+        None
+    }
+}

@@ -4,7 +4,7 @@ use crate::engine::{self, Core, CustomCat, Download, NewReq, ProbeInfo};
 use crate::host;
 use crate::media;
 use crate::sys;
-use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl};
+use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl, CatPopup, CatNewDialog};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -115,80 +115,65 @@ fn pick_folder(title: &'static str, start: String, apply: impl FnOnce(String) + 
 }
 
 // =====================================================================
-// Ikon situs sumber (favicon): Discord -> ikon Discord, Steam -> ikon Steam
+// Ikon aplikasi: dibaca dari dalam berkas .exe (resource ikon PE), bukan dari web
 // =====================================================================
 
 type FavBuf = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
-static FAV: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Option<FavBuf>>>> = std::sync::OnceLock::new();
-static FAV_PENDING: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> = std::sync::OnceLock::new();
+static ICONS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Option<FavBuf>>>> = std::sync::OnceLock::new();
+static ICON_PENDING: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> = std::sync::OnceLock::new();
 
-fn fav_map() -> &'static std::sync::Mutex<HashMap<String, Option<FavBuf>>> {
-    FAV.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+fn icons() -> &'static std::sync::Mutex<HashMap<String, Option<FavBuf>>> {
+    ICONS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
-/// Domain utama dari halaman asal unduhan (referer) atau, bila tidak ada, dari URL unduhan.
-pub(crate) fn brand_host(referer: Option<&str>, url: &str) -> String {
-    let from_ref = referer
-        .filter(|r| r.starts_with("http://") || r.starts_with("https://"))
-        .map(ui::host_of)
-        .filter(|h| h != "—" && !h.is_empty());
-    let host = from_ref.unwrap_or_else(|| ui::host_of(url)).to_lowercase();
-    let labels: Vec<&str> = host.split('.').collect();
-    if labels.len() <= 2 {
-        return host;
-    }
-    let (last, prev) = (labels[labels.len() - 1], labels[labels.len() - 2]);
-    let second_level = ["co", "com", "net", "org", "gov", "ac", "or", "go", "web", "sch", "my"];
-    let n = if last.len() == 2 && second_level.contains(&prev) { 3 } else { 2 };
-    labels[labels.len() - n..].join(".")
+fn icon_pending() -> &'static std::sync::Mutex<HashSet<String>> {
+    ICON_PENDING.get_or_init(|| std::sync::Mutex::new(HashSet::new()))
 }
 
-async fn fav_fetch(c: Arc<Core>, host: String) -> Option<FavBuf> {
-    if let Some(v) = fav_map().lock().unwrap().get(&host) {
+fn is_exe(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".exe")
+}
+
+/// Ambil ikon .exe (kunci cache = URL). Dari berkas lokal bila `local` diisi, selain itu lewat HTTP Range.
+async fn icon_fetch(
+    c: Arc<Core>,
+    url: String,
+    referer: Option<String>,
+    cookies: Option<String>,
+    local: Option<std::path::PathBuf>,
+) -> Option<FavBuf> {
+    if let Some(v) = icons().lock().unwrap().get(&url) {
         return v.clone();
     }
-    let url = format!(
-        "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://{}&size=128",
-        host
-    );
-    let get = async {
-        let resp = c.client.get(&url).send().await.ok()?;
-        if !resp.status().is_success() {
-            return None;
-        }
-        resp.bytes().await.ok()
+    let r = match &local {
+        Some(p) => crate::peicon::app_icon_file(p).await,
+        None => crate::peicon::app_icon(&c.client, &url, referer.as_deref(), cookies.as_deref()).await,
     };
-    let bytes = tokio::time::timeout(Duration::from_secs(6), get).await.ok().flatten();
-    let buf = match bytes {
-        Some(b) => host::spawn_blocking(move || {
-            let img = image::load_from_memory(&b).ok()?.thumbnail(128, 128).to_rgba8();
-            let (w, h) = img.dimensions();
-            Some(FavBuf::clone_from_slice(img.as_raw(), w, h))
-        })
-        .await
-        .ok()
-        .flatten(),
-        None => None,
-    };
-    fav_map().lock().unwrap().insert(host.clone(), buf.clone());
-    FAV_PENDING.get_or_init(|| std::sync::Mutex::new(HashSet::new())).lock().unwrap().remove(&host);
+    let buf = r.map(|r| FavBuf::clone_from_slice(&r.px, r.w, r.h));
+    icons().lock().unwrap().insert(url.clone(), buf.clone());
+    icon_pending().lock().unwrap().remove(&url);
     buf
 }
 
-/// Ikon situs yang sudah ada di cache; bila belum pernah dicoba, diambil di latar belakang
-/// (muncul pada penyegaran tampilan berikutnya).
-pub(crate) fn fav_image(referer: Option<&str>, url: &str) -> Option<slint::Image> {
-    let host = brand_host(referer, url);
-    let cached = fav_map().lock().unwrap().get(&host).cloned();
+/// Ikon aplikasi dari cache; bila belum ada, diambil di latar belakang lalu daftar disegarkan.
+pub(crate) fn exe_icon(d: &Download) -> Option<slint::Image> {
+    if !is_exe(&d.filename) {
+        return None;
+    }
+    let cached = icons().lock().unwrap().get(&d.url).cloned();
     match cached {
         Some(Some(buf)) => Some(slint::Image::from_rgba8(buf)),
         Some(None) => None,
         None => {
-            let fresh = FAV_PENDING.get_or_init(|| std::sync::Mutex::new(HashSet::new())).lock().unwrap().insert(host.clone());
-            if fresh {
-                let c = core().clone();
+            if icon_pending().lock().unwrap().insert(d.url.clone()) {
+                let local = (d.status == "done")
+                    .then(|| std::path::Path::new(&d.dir).join(&d.filename))
+                    .filter(|p| p.exists());
+                let (url, referer, cookies, c) = (d.url.clone(), d.referer.clone(), d.cookies.clone(), core().clone());
                 host::spawn(async move {
-                    let _ = fav_fetch(c, host).await;
+                    if icon_fetch(c, url, referer, cookies, local).await.is_some() {
+                        let _ = slint::invoke_from_event_loop(ui::refresh_main);
+                    }
                 });
             }
             None
@@ -338,6 +323,7 @@ fn check() {
     }
     if is_video_host(&url) {
         nst(|s| s.info = None);
+        win.set_has_fav(false);
         win.set_video_offer(true);
         hint("Tautan video terdeteksi.", false);
         paint_meta();
@@ -347,33 +333,25 @@ fn check() {
     win.set_video_offer(false);
     hint("Memeriksa tautan…", false);
     let (referer, cookies) = nst(|s| (s.referer.clone(), s.cookies.clone())).unwrap_or_default();
-    // ikon situs sumber (mis. Discord/Steam) menggantikan ikon jenis file bila tersedia
-    match fav_image(referer.as_deref(), &url) {
-        Some(img) => {
-            win.set_fav(img);
-            win.set_has_fav(true);
-        }
-        None => {
-            win.set_has_fav(false);
-            let (fh, fc, fw) = (brand_host(referer.as_deref(), &url), core().clone(), win.as_weak());
-            host::spawn(async move {
-                let b = fav_fetch(fc, fh).await;
-                let _ = fw.upgrade_in_event_loop(move |w| {
-                    if nst(|s| s.gen) == Some(gen) {
-                        if let Some(b) = b {
-                            w.set_fav(slint::Image::from_rgba8(b));
-                            w.set_has_fav(true);
-                        }
-                    }
-                });
-            });
-        }
-    }
+    win.set_has_fav(false);
     let weak = win.as_weak();
     let c = core().clone();
     host::spawn(async move {
         let r = engine::probe(&c.client, &url, referer.as_deref(), cookies.as_deref()).await;
+        let exe = matches!(&r, Ok(i) if is_exe(&i.filename));
         let _ = weak.upgrade_in_event_loop(move |_| apply_probe(gen, r));
+        if exe {
+            // ikon aplikasi yang diunduh (dibaca dari header/resource .exe lewat Range)
+            let b = icon_fetch(c, url, referer, cookies, None).await;
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                if nst(|s| s.gen) == Some(gen) {
+                    if let Some(b) = b {
+                        w.set_fav(slint::Image::from_rgba8(b));
+                        w.set_has_fav(true);
+                    }
+                }
+            });
+        }
     });
 }
 
@@ -425,6 +403,8 @@ fn apply_req(r: NewReq) {
 }
 
 fn close_new() {
+    hide_cat_popup();
+    close_cat_new();
     if let Some(w) = nwin() {
         let _ = w.hide();
     }
@@ -482,23 +462,8 @@ fn create_new() {
             update_ready();
         });
     });
-    win.on_cat_chosen(|i| {
-        if let Some(c) = all_cats().get(i as usize) {
-            set_category(&c.key, false);
-        }
-    });
-    win.on_cat_deleted(|i| {
-        let cats = all_cats();
-        let Some(c) = cats.get(i as usize) else { return };
-        let Some(w) = nwin() else { return };
-        nst(|s| s.del_cat = Some(c.key.clone()));
-        w.set_dlg_title(format!("Hapus kategori \"{}\"?", c.label).into());
-        w.set_dlg_text("File yang sudah diunduh tidak ikut terhapus.".into());
-        w.set_dlg_ok("Hapus".into());
-        w.set_dlg_danger(true);
-        w.set_dlg_has_cancel(true);
-        w.set_dlg_open(true);
-    });
+    win.on_cat_pop(open_cat_popup);
+    win.on_cm_new(open_cat_new);
     win.on_dlg_confirm(|| {
         let Some(w) = nwin() else { return };
         if w.get_dlg_has_cancel() {
@@ -518,28 +483,6 @@ fn create_new() {
         nst(|s| s.del_cat = None);
         if let Some(w) = nwin() {
             w.set_dlg_open(false);
-        }
-    });
-    win.on_cm_pick_folder(|| {
-        let start = nwin().map(|w| w.get_cm_dir().to_string()).unwrap_or_default();
-        pick_folder("Pilih folder untuk kategori ini", start, |p| {
-            if let Some(w) = nwin() {
-                w.set_cm_dir(p.into());
-            }
-        });
-    });
-    win.on_cm_save(|name, exts, dir| {
-        let Some(w) = nwin() else { return };
-        match add_custom_cat(&name, &dir, &exts) {
-            Some(k) => {
-                w.set_cm_open(false);
-                nst(|s| s.manual_dir = false);
-                set_category(&k, false);
-            }
-            None => {
-                w.set_cm_hint("Nama kategori sudah dipakai atau tidak valid.".into());
-                w.set_cm_hint_bad(true);
-            }
         }
     });
     win.on_media_video(|| go_media("mp4"));
@@ -568,6 +511,198 @@ fn create_new() {
     });
     paint_cat();
     set_category("document", true);
+}
+
+// =====================================================================
+// Daftar kategori dan dialog "Kategori baru": jendela terpisah di luar dialog Unduhan baru
+// =====================================================================
+
+thread_local! {
+    static CPOP: RefCell<Option<CatPopup>> = RefCell::new(None);
+    static CPOP_TIMER: RefCell<Option<slint::Timer>> = RefCell::new(None);
+    static CPOP_HID: std::cell::Cell<Option<std::time::Instant>> = std::cell::Cell::new(None);
+    static CNEW: RefCell<Option<CatNewDialog>> = RefCell::new(None);
+}
+
+const CPOP_TITLE: &str = "SDM Pilih Kategori";
+
+fn cpop() -> Option<CatPopup> {
+    CPOP.with(|c| c.borrow().as_ref().map(|p| p.clone_strong()))
+}
+
+fn cnew() -> Option<CatNewDialog> {
+    CNEW.with(|c| c.borrow().as_ref().map(|p| p.clone_strong()))
+}
+
+fn hide_cat_popup() {
+    CPOP_TIMER.with(|t| *t.borrow_mut() = None);
+    if let Some(p) = cpop() {
+        if p.window().is_visible() {
+            CPOP_HID.with(|h| h.set(Some(std::time::Instant::now())));
+        }
+        let _ = p.hide();
+    }
+}
+
+fn close_cat_new() {
+    if let Some(w) = cnew() {
+        let _ = w.hide();
+    }
+}
+
+fn ask_delete_cat(i: usize) {
+    let cats = all_cats();
+    let Some(c) = cats.get(i) else { return };
+    let Some(w) = nwin() else { return };
+    nst(|s| s.del_cat = Some(c.key.clone()));
+    w.set_dlg_title(format!("Hapus kategori \"{}\"?", c.label).into());
+    w.set_dlg_text("File yang sudah diunduh tidak ikut terhapus.".into());
+    w.set_dlg_ok("Hapus".into());
+    w.set_dlg_danger(true);
+    w.set_dlg_has_cancel(true);
+    w.set_dlg_open(true);
+}
+
+/// Buka daftar kategori tepat di bawah kotak pilihan. (x, y, w) dalam piksel logis area klien dialog.
+fn open_cat_popup(x: f32, y: f32, w: f32) {
+    let Some(dlg) = nwin() else { return };
+    if cpop().map(|p| p.window().is_visible()).unwrap_or(false) {
+        hide_cat_popup();
+        return;
+    }
+    // klik pada kotak pilihan saat daftar baru saja menutup sendiri (fokus pindah): jangan buka lagi
+    if CPOP_HID.with(|h| h.get()).map(|t| t.elapsed() < std::time::Duration::from_millis(350)).unwrap_or(false) {
+        return;
+    }
+    if cpop().is_none() {
+        let Ok(p) = CatPopup::new() else { return };
+        p.global::<ThemeCtl>().set_mode(ui::theme_mode());
+        p.on_chosen(|i| {
+            hide_cat_popup();
+            if let Some(c) = all_cats().get(i as usize) {
+                set_category(&c.key, false);
+            }
+        });
+        p.on_deleted(|i| {
+            hide_cat_popup();
+            ask_delete_cat(i as usize);
+        });
+        CPOP.with(|c| *c.borrow_mut() = Some(p));
+    }
+    let Some(p) = cpop() else { return };
+    let cur = nst(|s| s.category.clone()).unwrap_or_default();
+    let rows: Vec<CatData> = all_cats()
+        .into_iter()
+        .map(|c| CatData { on: c.key == cur, key: c.key.into(), label: c.label.into(), icon: c.icon.into(), custom: c.custom })
+        .collect();
+    let ph = rows.len().min(8) as f32 * 34.0 + 16.0;
+    p.set_cats(ModelRc::new(VecModel::from(rows)));
+    p.set_pw(w);
+    p.set_ph(ph);
+
+    let scale = dlg.window().scale_factor();
+    let (ox, oy) = sys::client_origin(sys::find_window("Unduhan baru")).unwrap_or_else(|| {
+        let pos = dlg.window().position();
+        (pos.x, pos.y + (31.0 * scale) as i32)
+    });
+    let pos = slint::PhysicalPosition::new(ox + (x * scale) as i32, oy + ((y + 2.0) * scale) as i32);
+    p.window().set_position(pos);
+    let _ = p.show();
+    p.window().set_position(pos);
+
+    // tutup otomatis saat fokus pindah ke jendela lain
+    let started = std::time::Instant::now();
+    let (mut asked, mut seen) = (false, false);
+    let t = slint::Timer::default();
+    t.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(150), move || {
+        if !cpop().map(|p| p.window().is_visible()).unwrap_or(false) {
+            CPOP_TIMER.with(|t| *t.borrow_mut() = None);
+            return;
+        }
+        let h = sys::find_window(CPOP_TITLE);
+        if h == 0 {
+            return;
+        }
+        if !asked {
+            sys::set_foreground(h);
+            asked = true;
+            return;
+        }
+        if sys::foreground_window() == h {
+            seen = true;
+        } else if seen && started.elapsed() > std::time::Duration::from_millis(500) {
+            hide_cat_popup();
+        }
+    });
+    CPOP_TIMER.with(|c| *c.borrow_mut() = Some(t));
+}
+
+fn center_over_dialog(child: &slint::Window, parent: &slint::Window) -> bool {
+    let (cs, ps, pp) = (child.size(), parent.size(), parent.position());
+    if cs.width == 0 || cs.height == 0 {
+        return false;
+    }
+    let x = pp.x + (ps.width as i32 - cs.width as i32) / 2;
+    let y = pp.y + (ps.height as i32 - cs.height as i32) / 2;
+    child.set_position(slint::PhysicalPosition::new(x.max(0), y.max(0)));
+    true
+}
+
+/// Dialog "Kategori baru" sebagai jendela terpisah, di tengah dialog Unduhan baru.
+fn open_cat_new() {
+    let Some(dlg) = nwin() else { return };
+    hide_cat_popup();
+    if cnew().is_none() {
+        let Ok(w) = CatNewDialog::new() else { return };
+        w.global::<ThemeCtl>().set_mode(ui::theme_mode());
+        w.on_cancel(close_cat_new);
+        w.on_pick_folder(|| {
+            let start = cnew().map(|w| w.get_cm_dir().to_string()).unwrap_or_default();
+            pick_folder("Pilih folder untuk kategori ini", start, |p| {
+                if let Some(w) = cnew() {
+                    w.set_cm_dir(p.into());
+                }
+            });
+        });
+        w.on_save(|name, exts, dir| {
+            let Some(w) = cnew() else { return };
+            match add_custom_cat(&name, &dir, &exts) {
+                Some(k) => {
+                    close_cat_new();
+                    nst(|s| s.manual_dir = false);
+                    set_category(&k, false);
+                }
+                None => {
+                    w.set_cm_hint("Nama kategori sudah dipakai atau tidak valid.".into());
+                    w.set_cm_hint_bad(true);
+                }
+            }
+        });
+        w.window().on_close_requested(|| slint::CloseRequestResponse::HideWindow);
+        CNEW.with(|c| *c.borrow_mut() = Some(w));
+    }
+    let Some(w) = cnew() else { return };
+    w.set_cm_name("".into());
+    w.set_cm_exts("".into());
+    w.set_cm_dir("".into());
+    w.set_cm_hint("Pisahkan jenis file dengan koma, tanpa titik. File dengan jenis ini otomatis masuk ke kategori ini.".into());
+    w.set_cm_hint_bad(false);
+    w.set_top_most(true);
+    let _ = w.show();
+    w.window().set_minimized(false);
+    center_over_dialog(w.window(), dlg.window());
+    let (cw, dw) = (w.as_weak(), dlg.as_weak());
+    slint::Timer::single_shot(std::time::Duration::from_millis(40), move || {
+        if let (Some(c), Some(p)) = (cw.upgrade(), dw.upgrade()) {
+            center_over_dialog(c.window(), p.window());
+        }
+    });
+    let cw2 = w.as_weak();
+    slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
+        if let Some(c) = cw2.upgrade() {
+            c.set_top_most(false);
+        }
+    });
 }
 
 /// Dari dialog Unduhan baru: lanjutkan sebagai unduhan video/audio.
@@ -630,7 +765,7 @@ fn set_prog_icon(w: &ProgressDialog, d: &Download) {
     let (icon, tint) = ui::file_type(&d.filename);
     w.set_file_icon(icon.into());
     w.set_file_tint(tint);
-    match fav_image(d.referer.as_deref(), &d.url) {
+    match exe_icon(d) {
         Some(img) => {
             w.set_fav(img);
             w.set_has_fav(true);

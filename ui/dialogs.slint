@@ -65,15 +65,12 @@ export component NewDialog inherits Window {
     always-on-top: top-most;
     title: "Unduhan baru";
     icon: @image-url("../icons/icon.png");
-    // daftar kategori panjang: jendela memanjang sementara saat daftar terbuka
-    in-out property <bool> cat-open: false;
-    property <length> open-h: 232px + min(root.cats.length, 8) * 34px;
     preferred-width: 640px;
     min-width: 640px;
     max-width: 640px;
-    preferred-height: root.cat-open ? max(284px, root.open-h) : 284px;
-    min-height: root.cat-open ? max(284px, root.open-h) : 284px;
-    max-height: root.cat-open ? max(284px, root.open-h) : 284px;
+    preferred-height: 284px;
+    min-height: 284px;
+    max-height: 284px;
     background: Th.bg;
 
     in-out property <string> url;
@@ -95,12 +92,6 @@ export component NewDialog inherits Window {
     in property <bool> ready;
 
     // modal kategori baru
-    in-out property <bool> cm-open;
-    in-out property <string> cm-name;
-    in-out property <string> cm-exts;
-    in-out property <string> cm-dir;
-    in-out property <string> cm-hint: "Pisahkan jenis file dengan koma, tanpa titik. File dengan jenis ini otomatis masuk ke kategori ini.";
-    in-out property <bool> cm-hint-bad;
 
     // konfirmasi / peringatan
     in property <bool> dlg-open;
@@ -115,10 +106,8 @@ export component NewDialog inherits Window {
     callback name-edited(string);
     callback dir-edited(string);
     callback pick-folder();
-    callback cat-chosen(int);
-    callback cat-deleted(int);
-    callback cm-pick-folder();
-    callback cm-save(string, string, string);
+    callback cat-pop(length, length, length);
+    callback cm-new();
     callback start(bool);
     callback cancel();
     callback media-video();
@@ -206,9 +195,9 @@ export component NewDialog inherits Window {
                             Text { text: root.cat-label; color: Th.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
                             CIco { size: 14px; name: "chev"; tint: Th.mute; }
                         }
-                        dd := TouchArea { clicked => { root.cat-open = !root.cat-open; } }
+                        dd := TouchArea { clicked => { root.cat-pop(ddbox.absolute-position.x, ddbox.absolute-position.y + ddbox.height, ddbox.width); } }
                     }
-            IconBtn { icon: "plus"; clicked => { root.cm-name = ""; root.cm-exts = ""; root.cm-dir = ""; root.cm-hint = "Pisahkan jenis file dengan koma, tanpa titik. File dengan jenis ini otomatis masuk ke kategori ini."; root.cm-hint-bad = false; root.cm-open = true; } }
+            IconBtn { icon: "plus"; clicked => { root.cm-new(); } }
                 }
                 HorizontalLayout {
                     padding-left: 86px;
@@ -229,10 +218,10 @@ export component NewDialog inherits Window {
                 HorizontalLayout {
                     alignment: LayoutAlignment.center;
                     Rectangle {
-                        width: 44px;
-                        height: 44px;
-                        if root.has-fav : Image { source: root.fav; image-fit: contain; }
-                        if !root.has-fav : Ico { name: root.type-icon; tint: root.type-tint; }
+                        width: 40px;
+                        height: 40px;
+                        if root.has-fav : Image { width: 40px; height: 40px; source: root.fav; image-fit: contain; }
+                        if !root.has-fav : Ico { width: 40px; height: 40px; name: root.type-icon; tint: root.type-tint; }
                     }
                 }
                 Text { text: root.ext-text; color: Th.text; font-size: 16px; font-weight: 700; horizontal-alignment: center; }
@@ -248,87 +237,6 @@ export component NewDialog inherits Window {
             Rectangle { horizontal-stretch: 1; }
             DBtn { width: 120px; text: "Mulai unduh"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
             DBtn { width: 76px; text: "Batal"; clicked => { root.cancel(); } }
-        }
-    }
-
-    // daftar kategori: tampil di atas isi dialog, jendela memanjang bila daftarnya panjang
-    if root.cat-open : Rectangle {
-        TouchArea { clicked => { root.cat-open = false; } }
-        Rectangle {
-            x: ddbox.absolute-position.x;
-            y: ddbox.absolute-position.y + ddbox.height + 2px;
-            width: ddbox.width;
-            height: min(root.cats.length, 8) * 34px + 8px;
-            background: Th.card;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Th.line;
-            ListView {
-                for c[i] in root.cats : Rectangle {
-                    height: 34px;
-                    border-radius: 7px;
-                    background: c.on ? Th.sel : (cta.has-hover ? Th.hover : transparent);
-                    cta := TouchArea { clicked => { root.cat-chosen(i); root.cat-open = false; } }
-                    HorizontalLayout {
-                        padding-left: 10px;
-                        padding-right: 4px;
-                        spacing: 10px;
-                        CIco { size: 16px; name: c.icon; tint: Th.mute; }
-                        Text { text: c.label; color: Th.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                        if c.custom : Rectangle {
-                            width: 28px;
-                            background: xta.has-hover ? Th.hover : transparent;
-                            border-radius: 6px;
-                            Text { text: "×"; color: Th.mute; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
-                            xta := TouchArea { clicked => { root.cat-deleted(i); root.cat-open = false; } }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if root.cm-open : Rectangle {
-        background: #00000073;
-        TouchArea { }
-        Rectangle {
-            width: 440px;
-            height: cm-l.preferred-height;
-            x: (parent.width - self.width) / 2;
-            y: (parent.height - self.height) / 2;
-            border-radius: 14px;
-            background: Th.card;
-            border-width: 1px;
-            border-color: Th.line;
-            cm-l := VerticalLayout {
-                padding: 20px;
-                spacing: 6px;
-                Text { text: "Kategori baru"; color: Th.text; font-size: 16px; font-weight: 700; }
-                Rectangle { height: 4px; }
-                FieldLabel { text: "Nama"; }
-                LineEdit { text <=> root.cm-name; placeholder-text: "Contoh: Game Mod"; }
-                FieldLabel { text: "File Type"; }
-                LineEdit { text <=> root.cm-exts; placeholder-text: "mp4, mkv, avi"; }
-                FieldLabel { text: "Folder"; }
-                HorizontalLayout {
-                    spacing: 8px;
-                    LineEdit { text <=> root.cm-dir; placeholder-text: "Otomatis (Downloads\\Nama)"; horizontal-stretch: 1; }
-                    IconBtn { icon: "folder"; clicked => { root.cm-pick-folder(); } }
-                }
-                Text {
-                    text: root.cm-hint;
-                    color: root.cm-hint-bad ? Th.err : Th.mute;
-                    font-size: 11.5px;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: end;
-                    spacing: 8px;
-                    padding-top: 8px;
-                    DBtn { width: 84px; text: "Batal"; clicked => { root.cm-open = false; } }
-                    DBtn { width: 96px; text: "Simpan"; primary: true; enabled: root.cm-name != ""; clicked => { root.cm-save(root.cm-name, root.cm-exts, root.cm-dir); } }
-                }
-            }
         }
     }
 
@@ -854,5 +762,106 @@ export component SettingsDialog inherits Window {
         has-cancel: false;
         confirm(c) => { root.dlg-close(); }
         cancel => { root.dlg-close(); }
+    }
+}
+
+// ===================== Daftar kategori (jendela terpisah, di luar dialog) =====================
+export component CatPopup inherits Window {
+    in property <length> pw: 200px;
+    in property <length> ph: 200px;
+    in property <[CatData]> cats;
+    callback chosen(int);
+    callback deleted(int);
+    title: "SDM Pilih Kategori";
+    no-frame: true;
+    always-on-top: true;
+    preferred-width: root.pw;
+    min-width: root.pw;
+    max-width: root.pw;
+    preferred-height: root.ph;
+    min-height: root.ph;
+    max-height: root.ph;
+    background: Th.card;
+
+    Rectangle {
+        border-width: 1px;
+        border-color: Th.line;
+        VerticalLayout {
+            padding: 4px;
+            ListView {
+                for c[i] in root.cats : Rectangle {
+                    height: 34px;
+                    border-radius: 7px;
+                    background: c.on ? Th.sel : (cta.has-hover ? Th.hover : transparent);
+                    cta := TouchArea { clicked => { root.chosen(i); } }
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 4px;
+                        spacing: 10px;
+                        CIco { size: 16px; name: c.icon; tint: Th.mute; }
+                        Text { text: c.label; color: Th.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        if c.custom : Rectangle {
+                            width: 28px;
+                            background: xta.has-hover ? Th.hover : transparent;
+                            border-radius: 6px;
+                            Text { text: "×"; color: Th.mute; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                            xta := TouchArea { clicked => { root.deleted(i); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ===================== Kategori baru (jendela terpisah) =====================
+export component CatNewDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
+    in-out property <string> cm-name;
+    in-out property <string> cm-exts;
+    in-out property <string> cm-dir;
+    in-out property <string> cm-hint: "Pisahkan jenis file dengan koma, tanpa titik. File dengan jenis ini otomatis masuk ke kategori ini.";
+    in-out property <bool> cm-hint-bad;
+    callback pick-folder();
+    callback save(string, string, string);
+    callback cancel();
+
+    title: "Kategori baru";
+    icon: @image-url("../icons/icon.png");
+    preferred-width: 440px;
+    min-width: 440px;
+    max-width: 440px;
+    preferred-height: cm-l.preferred-height;
+    min-height: cm-l.preferred-height;
+    max-height: cm-l.preferred-height;
+    background: Th.bg;
+
+    cm-l := VerticalLayout {
+        padding: 20px;
+        spacing: 6px;
+        FieldLabel { text: "Nama"; }
+        LineEdit { text <=> root.cm-name; placeholder-text: "Contoh: Game Mod"; }
+        FieldLabel { text: "File Type"; }
+        LineEdit { text <=> root.cm-exts; placeholder-text: "mp4, mkv, avi"; }
+        FieldLabel { text: "Folder"; }
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit { text <=> root.cm-dir; placeholder-text: "Otomatis (Downloads\\Nama)"; horizontal-stretch: 1; }
+            IconBtn { icon: "folder"; clicked => { root.pick-folder(); } }
+        }
+        Text {
+            text: root.cm-hint;
+            color: root.cm-hint-bad ? Th.err : Th.mute;
+            font-size: 11.5px;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            padding-top: 8px;
+            DBtn { width: 84px; text: "Batal"; clicked => { root.cancel(); } }
+            DBtn { width: 96px; text: "Simpan"; primary: true; enabled: root.cm-name != ""; clicked => { root.save(root.cm-name, root.cm-exts, root.cm-dir); } }
+        }
     }
 }

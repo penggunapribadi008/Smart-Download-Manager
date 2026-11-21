@@ -207,7 +207,7 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         "done" => ("folder", "Buka folder"),
         _ => ("", ""),
     };
-    let fav = crate::dialogs::fav_image(d.referer.as_deref(), &d.url);
+    let fav = crate::dialogs::exe_icon(d);
     RowData {
         id: d.id.clone().into(),
         name: d.filename.clone().into(),
