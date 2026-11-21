@@ -88,6 +88,32 @@ pub(crate) fn cat_icon(k: &str) -> &'static str {
     BASE_CATS.iter().find(|c| c.0 == k).map(|c| c.2).unwrap_or("file")
 }
 
+/// Ikon dan warna sesuai jenis file (berdasarkan ekstensi), supaya tampilannya tidak seragam.
+pub(crate) fn file_type(name: &str) -> (&'static str, slint::Color) {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
+    let c = |r: u8, g: u8, b: u8| slint::Color::from_rgb_u8(r, g, b);
+    match ext.as_str() {
+        "exe" | "msi" | "msix" | "bat" | "cmd" => ("t-exe", c(0x3b, 0x82, 0xf6)),
+        "zip" | "rar" | "7z" | "gz" | "tgz" | "tar" | "bz2" | "xz" => ("t-zip", c(0xf5, 0x9e, 0x0b)),
+        "iso" | "img" | "dmg" => ("t-iso", c(0x94, 0xa3, 0xb8)),
+        "apk" | "aab" | "xapk" | "deb" | "rpm" | "pkg" | "appimage" => ("t-apk", c(0x22, 0xc5, 0x5e)),
+        "pdf" => ("t-pdf", c(0xef, 0x44, 0x44)),
+        "doc" | "docx" | "odt" | "rtf" => ("t-doc", c(0x25, 0x63, 0xeb)),
+        "xls" | "xlsx" | "csv" | "ods" => ("t-xls", c(0x16, 0xa3, 0x4a)),
+        "ppt" | "pptx" | "odp" => ("t-ppt", c(0xf9, 0x73, 0x16)),
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "heic" | "ico" | "tif" | "tiff" | "avif" => {
+            ("t-img", c(0xa8, 0x55, 0xf7))
+        }
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "flv" | "wmv" | "ts" | "m3u8" | "mpg" | "mpeg" | "3gp" => {
+            ("t-video", c(0xec, 0x48, 0x99))
+        }
+        "mp3" | "flac" | "aac" | "wav" | "ogg" | "m4a" | "wma" | "opus" => ("t-audio", c(0x14, 0xb8, 0xa6)),
+        "txt" | "md" | "log" | "json" | "xml" | "ini" => ("t-text", c(0x94, 0xa3, 0xb8)),
+        "js" | "py" | "rs" | "html" | "css" | "java" | "c" | "cpp" | "cs" | "go" | "sh" => ("t-code", c(0x06, 0xb6, 0xd4)),
+        _ => ("t-file", c(0x8a, 0x94, 0xa6)),
+    }
+}
+
 pub(crate) fn status_text(s: &str) -> &'static str {
     match s {
         "running" => "Berjalan",
@@ -185,7 +211,8 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         id: d.id.clone().into(),
         name: d.filename.clone().into(),
         sub: format!("{} · {}", host_of(&d.url), cat_label(&d.category)).into(),
-        cat_icon: cat_icon(&d.category).into(),
+        cat_icon: file_type(&d.filename).0.into(),
+        icon_tint: file_type(&d.filename).1,
         size: fmt_size(d.size).into(),
         pct: pct as f32,
         pct_text: format!("{}%", (pct * 100.0).round() as u32).into(),
@@ -489,9 +516,7 @@ impl Host for SlintHost {
             let req = core().pending.lock().unwrap().take();
             match req {
                 Some(r) if r.media.is_some() => crate::dialogs::open_media(r),
-                // unduhan dari browser/ekstensi: dialog ringkas (ikon, jenis file, ukuran)
-                Some(r) => crate::dialogs::open_quick(r),
-                None => crate::dialogs::open_new(None),
+                r => crate::dialogs::open_new(r),
             }
         });
     }

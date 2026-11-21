@@ -65,10 +65,10 @@ export component NewDialog inherits Window {
     always-on-top: top-most;
     title: "Unduhan baru";
     icon: @image-url("../icons/icon.png");
-    min-width: 560px;
-    max-width: 560px;
-    min-height: 420px;
-    max-height: 420px;
+    min-width: 720px;
+    max-width: 720px;
+    min-height: 372px;
+    max-height: 372px;
     background: Th.bg;
 
     in-out property <string> url;
@@ -80,6 +80,10 @@ export component NewDialog inherits Window {
     in property <string> meta;
     in property <string> cat-icon: "file";
     in property <string> cat-label: "Document";
+    in property <string> type-icon: "t-file";
+    in property <color> type-tint: #8a94a6;
+    in property <string> ext-text;
+    in property <string> size-text;
     in property <[CatData]> cats;
     in property <bool> ready;
 
@@ -116,57 +120,72 @@ export component NewDialog inherits Window {
     callback dlg-cancel();
 
     VerticalLayout {
-        padding: 18px;
-        spacing: 6px;
-        FieldLabel { text: "URL unduhan"; }
-        LineEdit {
-            text <=> root.url;
-            placeholder-text: "https://";
-            edited(t) => { root.url-edited(t); }
-            accepted(t) => { root.url-submitted(); }
-        }
+        padding: 20px;
+        spacing: 8px;
         HorizontalLayout {
-            height: 20px;
-            spacing: 10px;
-            Text {
-                text: root.hint;
-                color: root.hint-bad ? Th.err : Th.mute;
-                font-size: 11.5px;
-                overflow: elide;
-                vertical-alignment: center;
+            spacing: 18px;
+            VerticalLayout {
                 horizontal-stretch: 1;
-            }
-            if root.video-offer : Rectangle {
-                width: vt.preferred-width;
-                vt := Text { text: "Unduh sebagai video"; color: Th.acc; font-size: 11.5px; vertical-alignment: center; }
-                TouchArea { clicked => { root.media-video(); } }
-            }
-            if root.video-offer : Rectangle {
-                width: at.preferred-width;
-                at := Text { text: "sebagai audio (MP3)"; color: Th.acc; font-size: 11.5px; vertical-alignment: center; }
-                TouchArea { clicked => { root.media-audio(); } }
-            }
-        }
-        FieldLabel { text: "Nama file"; }
-        LineEdit {
-            text <=> root.filename;
-            edited(t) => { root.name-edited(t); }
-        }
-        Rectangle { height: 6px; }
-        FieldLabel { text: "Simpan ke"; }
-        HorizontalLayout {
-            spacing: 8px;
-            LineEdit {
-                text <=> root.dir;
-                horizontal-stretch: 1;
-                edited(t) => { root.dir-edited(t); }
-            }
-            IconBtn { icon: "folder"; clicked => { root.pick-folder(); } }
-        }
-        Rectangle { height: 6px; }
-        FieldLabel { text: "Kategori"; }
-        HorizontalLayout {
-            spacing: 8px;
+                spacing: 6px;
+                alignment: LayoutAlignment.start;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 84px; text: "URL unduhan"; color: Th.mute; font-size: 13px; vertical-alignment: center; }
+                    LineEdit {
+                        text <=> root.url;
+                        placeholder-text: "https://";
+                        horizontal-stretch: 1;
+                        edited(t) => { root.url-edited(t); }
+                        accepted(t) => { root.url-submitted(); }
+                    }
+                }
+                HorizontalLayout {
+                    height: 20px;
+                    padding-left: 96px;
+                    spacing: 10px;
+                    Text {
+                        text: root.hint;
+                        color: root.hint-bad ? Th.err : Th.mute;
+                        font-size: 11.5px;
+                        overflow: elide;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    if root.video-offer : Rectangle {
+                        width: vt.preferred-width;
+                        vt := Text { text: "Unduh sebagai video"; color: Th.acc; font-size: 11.5px; vertical-alignment: center; }
+                        TouchArea { clicked => { root.media-video(); } }
+                    }
+                    if root.video-offer : Rectangle {
+                        width: at.preferred-width;
+                        at := Text { text: "sebagai audio (MP3)"; color: Th.acc; font-size: 11.5px; vertical-alignment: center; }
+                        TouchArea { clicked => { root.media-audio(); } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 84px; text: "Nama file"; color: Th.mute; font-size: 13px; vertical-alignment: center; }
+                    LineEdit {
+                        text <=> root.filename;
+                        horizontal-stretch: 1;
+                        edited(t) => { root.name-edited(t); }
+                    }
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 84px; text: "Simpan ke"; color: Th.mute; font-size: 13px; vertical-alignment: center; }
+                    LineEdit {
+                        text <=> root.dir;
+                        horizontal-stretch: 1;
+                        edited(t) => { root.dir-edited(t); }
+                    }
+                    IconBtn { icon: "folder"; clicked => { root.pick-folder(); } }
+                }
+                Rectangle { height: 4px; }
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { width: 84px; text: "Kategori"; color: Th.mute; font-size: 13px; vertical-alignment: center; }
             Rectangle {
                 horizontal-stretch: 1;
                 height: 36px;
@@ -219,13 +238,45 @@ export component NewDialog inherits Window {
                 }
             }
             IconBtn { icon: "plus"; clicked => { root.cm-name = ""; root.cm-exts = ""; root.cm-dir = ""; root.cm-hint = "Pisahkan jenis file dengan koma, tanpa titik. File dengan jenis ini otomatis masuk ke kategori ini."; root.cm-hint-bad = false; root.cm-open = true; } }
-        }
-        Text {
-            text: root.meta;
-            color: Th.mute;
-            font-size: 11.5px;
-            height: 22px;
-            vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    padding-left: 96px;
+                    Text {
+                        text: root.meta;
+                        color: Th.mute;
+                        font-size: 11.5px;
+                        height: 22px;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            // kartu jenis file: ikon sesuai file, lalu ekstensi dan ukuran
+            VerticalLayout {
+                width: 150px;
+                alignment: LayoutAlignment.start;
+                Rectangle {
+                    height: 168px;
+                    border-radius: 12px;
+                    background: Th.side;
+                    border-width: 1px;
+                    border-color: Th.line;
+                    VerticalLayout {
+                        alignment: LayoutAlignment.center;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: LayoutAlignment.center;
+                            Ico {
+                                width: 64px;
+                                height: 64px;
+                                name: root.type-icon;
+                                tint: root.type-tint;
+                            }
+                        }
+                        Text { text: root.ext-text; color: Th.text; font-size: 20px; font-weight: 700; horizontal-alignment: center; }
+                        Text { text: root.size-text; color: Th.mute; font-size: 13px; horizontal-alignment: center; }
+                    }
+                }
+            }
         }
         Rectangle { vertical-stretch: 1; }
         Rectangle { height: 1px; background: Th.line; }
@@ -300,6 +351,7 @@ export component ProgressDialog inherits Window {
     always-on-top: top-most;
     in property <bool> done;
     in property <string> file-icon: "file";
+    in property <color> file-tint: #8a94a6;
     in property <string> file-name;
     in property <string> sub;
     in property <bool> sub-bad;
@@ -355,7 +407,7 @@ export component ProgressDialog inherits Window {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     name: root.file-icon;
-                    tint: Th.mute;
+                    tint: root.file-tint;
                 }
             }
             VerticalLayout {
@@ -433,7 +485,7 @@ export component ProgressDialog inherits Window {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
                     name: root.file-icon;
-                    tint: Th.mute;
+                    tint: root.file-tint;
                 }
             }
             VerticalLayout {
@@ -786,113 +838,5 @@ export component SettingsDialog inherits Window {
         has-cancel: false;
         confirm(c) => { root.dlg-close(); }
         cancel => { root.dlg-close(); }
-    }
-}
-
-// ===================== Unduhan dari browser (dialog ringkas) =====================
-export component QuickDialog inherits Window {
-    in-out property <bool> top-most: false;
-    always-on-top: top-most;
-    title: "Unduhan dari browser";
-    icon: @image-url("../icons/icon.png");
-    min-width: 500px;
-    max-width: 500px;
-    min-height: 238px;
-    max-height: 238px;
-    background: Th.bg;
-
-    in property <string> file-name;
-    in property <string> source;
-    in property <string> dir;
-    in property <string> cat-icon: "file";
-    in property <string> type-text: "…";
-    in property <string> size-text: "Memeriksa…";
-    in property <bool> ready;
-
-    callback start(bool);
-    callback change();
-    callback cancel();
-
-    VerticalLayout {
-        padding: 18px;
-        spacing: 8px;
-        HorizontalLayout {
-            spacing: 18px;
-            vertical-stretch: 1;
-            // ikon, lalu jenis file dan ukuran tepat di bawahnya
-            VerticalLayout {
-                width: 120px;
-                spacing: 6px;
-                alignment: LayoutAlignment.start;
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 68px;
-                        height: 68px;
-                        border-radius: 16px;
-                        background: Th.sel;
-                        Ico {
-                            width: 34px;
-                            height: 34px;
-                            x: (parent.width - self.width) / 2;
-                            y: (parent.height - self.height) / 2;
-                            name: root.cat-icon;
-                            tint: Th.acc;
-                        }
-                    }
-                }
-                Text {
-                    text: root.type-text;
-                    color: Th.text;
-                    font-size: 12.5px;
-                    font-weight: 600;
-                    horizontal-alignment: center;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.size-text;
-                    color: Th.mute;
-                    font-size: 12px;
-                    horizontal-alignment: center;
-                    overflow: elide;
-                }
-            }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 4px;
-                alignment: LayoutAlignment.start;
-                Text {
-                    text: root.file-name;
-                    color: Th.text;
-                    font-size: 15px;
-                    font-weight: 700;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.source;
-                    color: Th.mute;
-                    font-size: 12px;
-                    overflow: elide;
-                }
-                Rectangle { height: 10px; }
-                Text { text: "Simpan ke"; color: Th.mute; font-size: 11.5px; }
-                Text {
-                    text: root.dir;
-                    color: Th.text;
-                    font-size: 12.5px;
-                    overflow: elide;
-                }
-            }
-        }
-        Rectangle { height: 1px; background: Th.line; }
-        HorizontalLayout {
-            padding-top: 4px;
-            spacing: 8px;
-            DBtn { width: 150px; text: "Tambah ke antrian"; enabled: root.ready; clicked => { root.start(false); } }
-            Rectangle { horizontal-stretch: 1; }
-            DBtn { width: 108px; text: "Mulai unduh"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
-            DBtn { width: 64px; text: "Ubah"; clicked => { root.change(); } }
-            DBtn { width: 64px; text: "Batal"; clicked => { root.cancel(); } }
-        }
     }
 }

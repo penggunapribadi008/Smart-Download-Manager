@@ -4,7 +4,7 @@ use crate::engine::{self, Core, CustomCat, Download, NewReq, ProbeInfo};
 use crate::host;
 use crate::media;
 use crate::sys;
-use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, QuickDialog, SettingsDialog, ThemeCtl};
+use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -186,6 +186,27 @@ fn paint_meta() {
         }
     };
     win.set_meta(text.into());
+    paint_type(&win);
+}
+
+/// Kartu jenis file di kanan dialog: ikon sesuai ekstensi, ".EXE", dan ukuran.
+fn paint_type(win: &NewDialog) {
+    let name = win.get_filename().to_string();
+    let (icon, tint) = ui::file_type(&name);
+    win.set_type_icon(icon.into());
+    win.set_type_tint(tint);
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_uppercase()).filter(|e| !e.is_empty() && e.len() <= 8);
+    win.set_ext_text(match ext {
+        Some(e) => format!(".{}", e),
+        None => if name.is_empty() { String::new() } else { "FILE".to_string() },
+    }
+    .into());
+    let size = match nst(|s| s.info.clone()).flatten() {
+        Some(i) if i.size > 0 => ui::fmt_size(i.size),
+        Some(_) => "Ukuran tidak diketahui".to_string(),
+        None => String::new(),
+    };
+    win.set_size_text(size.into());
 }
 
 fn update_ready() {
@@ -339,6 +360,7 @@ fn create_new() {
     });
     win.on_name_edited(|_| {
         nst(|s| s.manual_name = true);
+        paint_meta();
         update_ready();
     });
     win.on_dir_edited(|_| {
@@ -443,169 +465,6 @@ fn create_new() {
     set_category("document", true);
 }
 
-// =====================================================================
-// Dialog ringkas untuk unduhan yang ditangkap dari browser
-// =====================================================================
-
-struct QuickState {
-    win: QuickDialog,
-    req: NewReq,
-    info: Option<ProbeInfo>,
-    category: String,
-    name: String,
-    gen: u64,
-}
-
-thread_local! {
-    static QUICK: RefCell<Option<QuickState>> = RefCell::new(None);
-}
-
-fn qwin() -> Option<QuickDialog> {
-    QUICK.with(|q| q.borrow().as_ref().map(|s| s.win.clone_strong()))
-}
-
-fn qst<R>(f: impl FnOnce(&mut QuickState) -> R) -> Option<R> {
-    QUICK.with(|q| q.borrow_mut().as_mut().map(f))
-}
-
-fn close_quick() {
-    if let Some(w) = qwin() {
-        let _ = w.hide();
-    }
-    let _ = slint::invoke_from_event_loop(|| QUICK.with(|q| *q.borrow_mut() = None));
-}
-
-fn quick_submit(start: bool) {
-    let Some((Some(info), category, name, req, win)) =
-        qst(|s| (s.info.clone(), s.category.clone(), s.name.clone(), s.req.clone(), s.win.clone_strong()))
-    else {
-        return;
-    };
-    let dir = win.get_dir().to_string();
-    if name.is_empty() || dir.is_empty() {
-        return;
-    }
-    let id = core().add(req.url.clone(), name, dir, category, &info, req.referer.clone(), req.cookies.clone());
-    close_quick();
-    if start {
-        open_progress(&id);
-        engine::start(core(), &id);
-    }
-}
-
-fn create_quick() {
-    let Ok(win) = QuickDialog::new() else { return };
-    win.global::<ThemeCtl>().set_mode(ui::theme_mode());
-    win.on_start(quick_submit);
-    win.on_cancel(close_quick);
-    win.on_change(|| {
-        let Some(mut req) = qst(|s| s.req.clone()) else { return };
-        if req.filename.as_deref().map(|n| n.trim().is_empty()).unwrap_or(true) {
-            req.filename = qst(|s| s.name.clone()).filter(|n| !n.is_empty());
-        }
-        close_quick();
-        open_new(Some(req));
-    });
-    win.window().on_close_requested(|| {
-        let _ = slint::invoke_from_event_loop(|| QUICK.with(|q| *q.borrow_mut() = None));
-        slint::CloseRequestResponse::HideWindow
-    });
-    QUICK.with(|q| {
-        *q.borrow_mut() = Some(QuickState {
-            win,
-            req: NewReq::default(),
-            info: None,
-            category: "document".into(),
-            name: String::new(),
-            gen: 0,
-        })
-    });
-}
-
-/// Nama file sementara dari bagian akhir URL, sebelum server menjawab.
-fn name_from_url(url: &str) -> String {
-    let path = url.split(['?', '#']).next().unwrap_or("");
-    let last = path.rsplit('/').next().unwrap_or("");
-    if last.is_empty() {
-        ui::host_of(url)
-    } else {
-        last.to_string()
-    }
-}
-
-/// Dialog ringkas: ikon, jenis file, dan ukuran. Dipakai untuk unduhan dari ekstensi browser.
-pub fn open_quick(req: NewReq) {
-    if QUICK.with(|q| q.borrow().is_none()) {
-        create_quick();
-    }
-    let Some(win) = qwin() else { return };
-    let temp_name = req.filename.clone().filter(|n| !n.trim().is_empty()).unwrap_or_else(|| name_from_url(&req.url));
-    let cat0 = cat_by_ext(&temp_name).unwrap_or_else(|| engine::category_of(&temp_name).to_string());
-    let gen = qst(|s| {
-        s.req = req.clone();
-        s.info = None;
-        s.name = temp_name.clone();
-        s.category = cat0.clone();
-        s.gen += 1;
-        s.gen
-    })
-    .unwrap_or(0);
-    win.set_file_name(temp_name.into());
-    win.set_source(ui::host_of(&req.url).into());
-    win.set_cat_icon(find_cat(&cat0).icon.into());
-    win.set_type_text("…".into());
-    win.set_size_text("Memeriksa…".into());
-    win.set_dir("".into());
-    win.set_ready(false);
-    crate::ui::show_centered(&win, QuickDialog::set_top_most);
-
-    let c = core().clone();
-    let weak = win.as_weak();
-    let (url, referer, cookies) = (req.url.clone(), req.referer.clone(), req.cookies.clone());
-    host::spawn(async move {
-        let r = engine::probe(&c.client, &url, referer.as_deref(), cookies.as_deref()).await;
-        let _ = weak.upgrade_in_event_loop(move |_| apply_quick(gen, r));
-    });
-}
-
-fn apply_quick(gen: u64, r: Result<ProbeInfo, String>) {
-    if qst(|s| s.gen) != Some(gen) {
-        return;
-    }
-    let Some(win) = qwin() else { return };
-    match r {
-        Ok(info) => {
-            let given = qst(|s| s.req.filename.clone()).flatten().filter(|n| !n.trim().is_empty());
-            let name = given.unwrap_or_else(|| info.filename.clone());
-            let key = cat_by_ext(&name).unwrap_or_else(|| info.category.clone());
-            let cat = find_cat(&key);
-            let ext = name.rsplit_once('.').map(|(_, e)| e.to_uppercase()).filter(|e| !e.is_empty() && e.len() <= 8);
-            let type_text = match ext {
-                Some(e) => format!("{} · {}", e, cat.label),
-                None => cat.label.clone(),
-            };
-            let dir = cat_dir(&key).unwrap_or_else(|| engine::default_dir(&key));
-            win.set_file_name(name.clone().into());
-            win.set_cat_icon(cat.icon.into());
-            win.set_type_text(type_text.into());
-            win.set_size_text(if info.size > 0 { ui::fmt_size(info.size) } else { "Ukuran tidak diketahui".to_string() }.into());
-            win.set_dir(dir.into());
-            qst(|s| {
-                s.name = name;
-                s.category = key;
-                s.info = Some(info);
-            });
-            win.set_ready(true);
-        }
-        Err(_) => {
-            // tautan tidak bisa dibaca: tampilkan dialog lengkap agar pesan galatnya terlihat
-            let Some(req) = qst(|s| s.req.clone()) else { return };
-            close_quick();
-            open_new(Some(req));
-        }
-    }
-}
-
 /// Dari dialog Unduhan baru: lanjutkan sebagai unduhan video/audio.
 fn go_media(kind: &str) {
     let Some(w) = nwin() else { return };
@@ -662,9 +521,15 @@ fn close_progress(id: &str) {
     });
 }
 
+fn set_prog_icon(w: &ProgressDialog, name: &str) {
+    let (icon, tint) = ui::file_type(name);
+    w.set_file_icon(icon.into());
+    w.set_file_tint(tint);
+}
+
 fn fill_done(w: &ProgressDialog, d: &Download) {
     w.set_file_name(d.filename.clone().into());
-    w.set_file_icon(ui::cat_icon(&d.category).into());
+    set_prog_icon(w, &d.filename);
     w.set_size_text(ui::fmt_size(d.size).into());
     w.set_dir_text(d.dir.clone().into());
     w.set_done(true);
@@ -682,7 +547,7 @@ fn render(p: &mut Prog, d: &Download) {
     }
     let pct = if d.size > 0 { (d.downloaded as f64 / d.size as f64).min(1.0) } else { 0.0 };
     let running = d.status == "running";
-    w.set_file_icon(ui::cat_icon(&d.category).into());
+    set_prog_icon(w, &d.filename);
     w.set_file_name(d.filename.clone().into());
     match &d.error {
         Some(e) => {

@@ -1,13 +1,14 @@
 import { ListView } from "std-widgets.slint";
 import { Th, ThemeCtl, Icons, Ico, CIco, ConfirmOverlay } from "common.slint";
-import { NewDialog, QuickDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData } from "dialogs.slint";
-export { NewDialog, QuickDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData, ThemeCtl }
+import { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData } from "dialogs.slint";
+export { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatData, ThemeCtl }
 
 export struct RowData {
     id: string,
     name: string,
     sub: string,
     cat-icon: string,
+    icon-tint: color,
     size: string,
     pct: float,
     pct-text: string,
@@ -158,7 +159,7 @@ component RowView inherits Rectangle {
             CIco {
                 size: 22px;
                 name: d.cat-icon;
-                tint: Th.mute;
+                tint: d.icon-tint;
             }
             VerticalLayout {
                 alignment: center;
