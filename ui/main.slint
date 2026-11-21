@@ -9,6 +9,8 @@ export struct RowData {
     sub: string,
     cat-icon: string,
     icon-tint: color,
+    fav: image,
+    has-fav: bool,
     size: string,
     pct: float,
     pct-text: string,
@@ -156,10 +158,20 @@ component RowView inherits Rectangle {
             horizontal-stretch: 1;
             min-width: 120px;
             spacing: 12px;
-            CIco {
-                size: 22px;
-                name: d.cat-icon;
-                tint: d.icon-tint;
+            Rectangle {
+                width: 22px;
+                if d.has-fav : Image {
+                    width: 22px;
+                    height: 22px;
+                    y: (parent.height - self.height) / 2;
+                    source: d.fav;
+                    image-fit: contain;
+                }
+                if !d.has-fav : CIco {
+                    size: 22px;
+                    name: d.cat-icon;
+                    tint: d.icon-tint;
+                }
             }
             VerticalLayout {
                 alignment: center;

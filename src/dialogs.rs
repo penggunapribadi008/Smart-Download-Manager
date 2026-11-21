@@ -7,7 +7,7 @@ use crate::sys;
 use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -112,6 +112,88 @@ fn pick_folder(title: &'static str, start: String, apply: impl FnOnce(String) + 
             let _ = slint::invoke_from_event_loop(move || apply(s));
         }
     });
+}
+
+// =====================================================================
+// Ikon situs sumber (favicon): Discord -> ikon Discord, Steam -> ikon Steam
+// =====================================================================
+
+type FavBuf = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+static FAV: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Option<FavBuf>>>> = std::sync::OnceLock::new();
+static FAV_PENDING: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> = std::sync::OnceLock::new();
+
+fn fav_map() -> &'static std::sync::Mutex<HashMap<String, Option<FavBuf>>> {
+    FAV.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// Domain utama dari halaman asal unduhan (referer) atau, bila tidak ada, dari URL unduhan.
+pub(crate) fn brand_host(referer: Option<&str>, url: &str) -> String {
+    let from_ref = referer
+        .filter(|r| r.starts_with("http://") || r.starts_with("https://"))
+        .map(ui::host_of)
+        .filter(|h| h != "—" && !h.is_empty());
+    let host = from_ref.unwrap_or_else(|| ui::host_of(url)).to_lowercase();
+    let labels: Vec<&str> = host.split('.').collect();
+    if labels.len() <= 2 {
+        return host;
+    }
+    let (last, prev) = (labels[labels.len() - 1], labels[labels.len() - 2]);
+    let second_level = ["co", "com", "net", "org", "gov", "ac", "or", "go", "web", "sch", "my"];
+    let n = if last.len() == 2 && second_level.contains(&prev) { 3 } else { 2 };
+    labels[labels.len() - n..].join(".")
+}
+
+async fn fav_fetch(c: Arc<Core>, host: String) -> Option<FavBuf> {
+    if let Some(v) = fav_map().lock().unwrap().get(&host) {
+        return v.clone();
+    }
+    let url = format!(
+        "https://t3.gstatic.com/faviconV2?client=SOCIAL&type=FAVICON&fallback_opts=TYPE,SIZE,URL&url=https://{}&size=128",
+        host
+    );
+    let get = async {
+        let resp = c.client.get(&url).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.bytes().await.ok()
+    };
+    let bytes = tokio::time::timeout(Duration::from_secs(6), get).await.ok().flatten();
+    let buf = match bytes {
+        Some(b) => host::spawn_blocking(move || {
+            let img = image::load_from_memory(&b).ok()?.thumbnail(128, 128).to_rgba8();
+            let (w, h) = img.dimensions();
+            Some(FavBuf::clone_from_slice(img.as_raw(), w, h))
+        })
+        .await
+        .ok()
+        .flatten(),
+        None => None,
+    };
+    fav_map().lock().unwrap().insert(host.clone(), buf.clone());
+    FAV_PENDING.get_or_init(|| std::sync::Mutex::new(HashSet::new())).lock().unwrap().remove(&host);
+    buf
+}
+
+/// Ikon situs yang sudah ada di cache; bila belum pernah dicoba, diambil di latar belakang
+/// (muncul pada penyegaran tampilan berikutnya).
+pub(crate) fn fav_image(referer: Option<&str>, url: &str) -> Option<slint::Image> {
+    let host = brand_host(referer, url);
+    let cached = fav_map().lock().unwrap().get(&host).cloned();
+    match cached {
+        Some(Some(buf)) => Some(slint::Image::from_rgba8(buf)),
+        Some(None) => None,
+        None => {
+            let fresh = FAV_PENDING.get_or_init(|| std::sync::Mutex::new(HashSet::new())).lock().unwrap().insert(host.clone());
+            if fresh {
+                let c = core().clone();
+                host::spawn(async move {
+                    let _ = fav_fetch(c, host).await;
+                });
+            }
+            None
+        }
+    }
 }
 
 // =====================================================================
@@ -247,6 +329,7 @@ fn check() {
     .unwrap_or(0);
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         win.set_video_offer(false);
+        win.set_has_fav(false);
         nst(|s| s.info = None);
         hint("Tempel tautan http atau https", !url.is_empty());
         paint_meta();
@@ -264,6 +347,28 @@ fn check() {
     win.set_video_offer(false);
     hint("Memeriksa tautan…", false);
     let (referer, cookies) = nst(|s| (s.referer.clone(), s.cookies.clone())).unwrap_or_default();
+    // ikon situs sumber (mis. Discord/Steam) menggantikan ikon jenis file bila tersedia
+    match fav_image(referer.as_deref(), &url) {
+        Some(img) => {
+            win.set_fav(img);
+            win.set_has_fav(true);
+        }
+        None => {
+            win.set_has_fav(false);
+            let (fh, fc, fw) = (brand_host(referer.as_deref(), &url), core().clone(), win.as_weak());
+            host::spawn(async move {
+                let b = fav_fetch(fc, fh).await;
+                let _ = fw.upgrade_in_event_loop(move |w| {
+                    if nst(|s| s.gen) == Some(gen) {
+                        if let Some(b) = b {
+                            w.set_fav(slint::Image::from_rgba8(b));
+                            w.set_has_fav(true);
+                        }
+                    }
+                });
+            });
+        }
+    }
     let weak = win.as_weak();
     let c = core().clone();
     host::spawn(async move {
@@ -521,15 +626,22 @@ fn close_progress(id: &str) {
     });
 }
 
-fn set_prog_icon(w: &ProgressDialog, name: &str) {
-    let (icon, tint) = ui::file_type(name);
+fn set_prog_icon(w: &ProgressDialog, d: &Download) {
+    let (icon, tint) = ui::file_type(&d.filename);
     w.set_file_icon(icon.into());
     w.set_file_tint(tint);
+    match fav_image(d.referer.as_deref(), &d.url) {
+        Some(img) => {
+            w.set_fav(img);
+            w.set_has_fav(true);
+        }
+        None => w.set_has_fav(false),
+    }
 }
 
 fn fill_done(w: &ProgressDialog, d: &Download) {
     w.set_file_name(d.filename.clone().into());
-    set_prog_icon(w, &d.filename);
+    set_prog_icon(w, d);
     w.set_size_text(ui::fmt_size(d.size).into());
     w.set_dir_text(d.dir.clone().into());
     w.set_done(true);
@@ -547,7 +659,7 @@ fn render(p: &mut Prog, d: &Download) {
     }
     let pct = if d.size > 0 { (d.downloaded as f64 / d.size as f64).min(1.0) } else { 0.0 };
     let running = d.status == "running";
-    set_prog_icon(w, &d.filename);
+    set_prog_icon(w, d);
     w.set_file_name(d.filename.clone().into());
     match &d.error {
         Some(e) => {

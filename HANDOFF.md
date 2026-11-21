@@ -120,6 +120,8 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 - 2026-11-21 (v0.5.0-dev): dialog ringkas `QuickDialog` dibatalkan (bukan yang dimau Rama). Dialog Unduhan baru (`NewDialog`) didesain ulang mengikuti tampilan Tauri lama: label di kiri, kartu di kanan (ikon sesuai jenis file TANPA kotak latar, ekstensi ".EXE", ukuran), kategori tetap SATU kolom dropdown + tombol "+" (modal "Kategori baru"). Dialog ini dipakai untuk unduhan dari browser maupun tambah manual. Ikon mengikuti jenis file: `ui::file_type(nama) -> (ikon, warna)`, ikon `ui/icons/t-*.svg` (exe, zip, iso, apk, pdf, doc, xls, ppt, img, video, audio, text, code, file) didaftarkan di `Icons.get`; dipakai di kartu NewDialog, dialog Progres/Selesai (`file-tint`), dan daftar utama (`RowData.icon-tint`). Belum diuji di Windows.
 
+- 2026-11-21 (v0.5.0-dev, revisi tampilan dari uji Rama): NewDialog diperkecil (640x284, tanpa ruang kosong), kartu ikon tanpa kotak dan ikon 44px. Daftar kategori kini overlay buatan sendiri (bukan PopupWindow): jendela memanjang sementara (`preferred/min/max-height` terikat `cat-open`) agar daftar panjang tidak terpotong. Ikon mengikuti situs sumber: `dialogs::brand_host(referer|url)` -> domain utama, favicon diambil dari `t3.gstatic.com/faviconV2` (128 px), di-cache di memori (`FAV`), dipakai di NewDialog, Progres/Selesai, dan daftar utama (`RowData.fav/has-fav`); bila gagal/tanpa internet jatuh ke ikon jenis file (`ui::file_type`). Catatan: ini ikon SITUS asal (discord.com -> Discord), bukan ikon di dalam .exe; unduhan dari GitHub Releases akan berikon GitHub. Belum diuji di Windows.
+
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)
 

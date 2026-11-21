@@ -207,12 +207,15 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         "done" => ("folder", "Buka folder"),
         _ => ("", ""),
     };
+    let fav = crate::dialogs::fav_image(d.referer.as_deref(), &d.url);
     RowData {
         id: d.id.clone().into(),
         name: d.filename.clone().into(),
         sub: format!("{} · {}", host_of(&d.url), cat_label(&d.category)).into(),
         cat_icon: file_type(&d.filename).0.into(),
         icon_tint: file_type(&d.filename).1,
+        has_fav: fav.is_some(),
+        fav: fav.unwrap_or_default(),
         size: fmt_size(d.size).into(),
         pct: pct as f32,
         pct_text: format!("{}%", (pct * 100.0).round() as u32).into(),
