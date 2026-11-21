@@ -6,6 +6,7 @@ mod engine;
 mod ext;
 mod host;
 mod media;
+mod peicon;
 mod server;
 mod sys;
 mod ui;
