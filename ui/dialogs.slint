@@ -788,3 +788,111 @@ export component SettingsDialog inherits Window {
         cancel => { root.dlg-close(); }
     }
 }
+
+// ===================== Unduhan dari browser (dialog ringkas) =====================
+export component QuickDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
+    title: "Unduhan dari browser";
+    icon: @image-url("../icons/icon.png");
+    min-width: 500px;
+    max-width: 500px;
+    min-height: 238px;
+    max-height: 238px;
+    background: Th.bg;
+
+    in property <string> file-name;
+    in property <string> source;
+    in property <string> dir;
+    in property <string> cat-icon: "file";
+    in property <string> type-text: "…";
+    in property <string> size-text: "Memeriksa…";
+    in property <bool> ready;
+
+    callback start(bool);
+    callback change();
+    callback cancel();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 18px;
+            vertical-stretch: 1;
+            // ikon, lalu jenis file dan ukuran tepat di bawahnya
+            VerticalLayout {
+                width: 120px;
+                spacing: 6px;
+                alignment: start;
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 68px;
+                        height: 68px;
+                        border-radius: 16px;
+                        background: Th.sel;
+                        Ico {
+                            width: 34px;
+                            height: 34px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            name: root.cat-icon;
+                            tint: Th.acc;
+                        }
+                    }
+                }
+                Text {
+                    text: root.type-text;
+                    color: Th.text;
+                    font-size: 12.5px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.size-text;
+                    color: Th.mute;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                alignment: start;
+                Text {
+                    text: root.file-name;
+                    color: Th.text;
+                    font-size: 15px;
+                    font-weight: 700;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.source;
+                    color: Th.mute;
+                    font-size: 12px;
+                    overflow: elide;
+                }
+                Rectangle { height: 10px; }
+                Text { text: "Simpan ke"; color: Th.mute; font-size: 11.5px; }
+                Text {
+                    text: root.dir;
+                    color: Th.text;
+                    font-size: 12.5px;
+                    overflow: elide;
+                }
+            }
+        }
+        Rectangle { height: 1px; background: Th.line; }
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 8px;
+            DBtn { width: 150px; text: "Tambah ke antrian"; enabled: root.ready; clicked => { root.start(false); } }
+            Rectangle { horizontal-stretch: 1; }
+            DBtn { width: 108px; text: "Mulai unduh"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
+            DBtn { width: 64px; text: "Ubah"; clicked => { root.change(); } }
+            DBtn { width: 64px; text: "Batal"; clicked => { root.cancel(); } }
+        }
+    }
+}

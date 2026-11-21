@@ -118,6 +118,8 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 - 2026-11-21 (v0.5.0-dev, update dari uji Rama): (1) Semua dialog (Unduhan baru, Progres/Selesai, Unduh video, Pengaturan) dinaikkan ke paling depan saat ditampilkan: properti Slint `top-most` -> `always-on-top`, dinyalakan lalu dilepas 600 ms kemudian di `ui::show_centered(win, Dialog::set_top_most)`. (2) Klik area kosong (TouchArea di latar `FocusScope` + pengisi sisa ruang di bawah baris daftar) memanggil `clear-selection`. (3) Pesan "Terkirim" di tombol video browser dihapus (panel langsung menutup; pesan hanya muncul bila gagal). (4) Situs lain selain yang dikenal yt-dlp: ekstensi mengirim `candidates` (src elemen `<video>` + URL media terdeteksi webRequest, m3u8/mpd diutamakan; referer = alamat iframe bila video di iframe); `dialogs::open_media` mencoba kandidat bila yt-dlp gagal membaca URL halaman, lalu memakai kandidat itu sebagai URL unduhan. Ekstensi naik ke 0.5.0 (perlu di-reload di chrome://extensions). Belum diuji di Windows.
 
+- 2026-11-21 (v0.5.0-dev): unduhan dari browser (POST /download, bukan media) kini membuka dialog ringkas `QuickDialog` (ui/dialogs.slint; logika `dialogs::open_quick`): ikon kategori, di bawahnya jenis file (mis. "EXE · Program") dan ukuran, nama file, sumber, folder tujuan; tombol Tambah ke antrian / Mulai unduh / Ubah / Batal. "Ubah" membuka dialog Unduhan baru lengkap dengan data yang sama; bila probe URL gagal, dialog lengkap dibuka otomatis agar galat terlihat. Dialog Unduhan baru lengkap tetap untuk tambah manual (tombol +, clipboard). Dispatch di `ui.rs` (`Host::open_new_dialog`). Belum diuji di Windows.
+
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)
 

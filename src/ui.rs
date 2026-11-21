@@ -489,7 +489,9 @@ impl Host for SlintHost {
             let req = core().pending.lock().unwrap().take();
             match req {
                 Some(r) if r.media.is_some() => crate::dialogs::open_media(r),
-                r => crate::dialogs::open_new(r),
+                // unduhan dari browser/ekstensi: dialog ringkas (ikon, jenis file, ukuran)
+                Some(r) => crate::dialogs::open_quick(r),
+                None => crate::dialogs::open_new(None),
             }
         });
     }
