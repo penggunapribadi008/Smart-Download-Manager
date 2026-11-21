@@ -122,6 +122,12 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 - 2026-11-21 (v0.5.0-dev, revisi tampilan dari uji Rama): NewDialog diperkecil (640x284, tanpa ruang kosong), kartu ikon tanpa kotak, ikon 40px. Ikon = ikon APLIKASI yang diunduh: `peicon.rs` membaca resource ikon PE (RT_GROUP_ICON/RT_ICON) lewat HTTP Range (atau dari berkas lokal untuk unduhan selesai, `app_icon_file`); cache memori per URL di `dialogs.rs` (`icon_fetch`, `exe_icon`), dipakai di NewDialog (setelah probe, hanya .exe), Progres/Selesai, dan daftar utama (`RowData.fav/has-fav`, daftar disegarkan via `ui::refresh_main`). Bila bukan .exe/gagal/server tanpa Range: ikon jenis file (`ui::file_type`). Daftar kategori kini JENDELA TERPISAH `CatPopup` (tanpa bingkai, judul "SDM Pilih Kategori", diposisikan dari `sys::client_origin` dialog "Unduhan baru"; menutup sendiri saat fokus pindah, dipantau Timer + `sys::foreground_window`) dan "Kategori baru" juga jendela terpisah `CatNewDialog` (tengah dialog Unduhan baru), supaya tidak terpotong jendela kecil. Favicon situs tidak dipakai lagi. Belum diuji di Windows.
 
+## 2026-11-21 Tombol unduh di video lebih redup + tag audio
+
+- `extensions/chromium/content.js`: tombol unduh di video: terang penuh hanya saat kursor di atas tombol; samar (.32) saat kursor di atas video; hampir hilang (.1) saat kursor di luar video.
+- `src/tags.rs` (baru): untuk unduhan MP3, cari artis/judul/album/tahun/sampul lewat iTunes Search API, tanam dengan ffmpeg (ID3v2.3). Bila tidak cocok, pakai tebakan dari judul video + thumbnail dipotong persegi. Gagal = unduhan tetap sukses tanpa tag.
+- `src/media.rs`: `MediaInfo` +artist/track/album; hook tag setelah `find_output` di `run()`. `src/main.rs`: `mod tags;`.
+
 ## Permintaan Rama
 - Saat masuk ke GitHub, rilisnya harus berstatus pra-release. (SELESAI lewat workflow)
 

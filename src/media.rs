@@ -25,6 +25,10 @@ pub struct MediaInfo {
     pub thumbnail: String,
     pub duration: u64,
     pub uploader: String,
+    /// metadata musik dari yt-dlp (YouTube Music dll.), kosong bila tidak ada
+    pub artist: String,
+    pub track: String,
+    pub album: String,
     /// tinggi video yang tersedia (px), terbesar dulu
     pub heights: Vec<u32>,
     pub live: bool,
@@ -285,6 +289,16 @@ pub async fn probe(
                 u
             }
         },
+        artist: {
+            let a = text("artist");
+            if a.is_empty() {
+                text("creator")
+            } else {
+                a
+            }
+        },
+        track: text("track"),
+        album: text("album"),
         heights,
         live: v.get("is_live").and_then(|b| b.as_bool()).unwrap_or(false),
     })
@@ -527,6 +541,15 @@ pub async fn run(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
             return;
         }
     };
+    // audio: cari artis, judul, album, dan sampul album, lalu tanamkan ke MP3 (gagal = tetap berhasil tanpa tag)
+    if spec.kind == "mp3" && out.extension().and_then(|e| e.to_str()) == Some("mp3") {
+        if let Ok(info) = probe_cached(&core, &dl.url, dl.referer.clone(), dl.cookies.clone()).await {
+            if let Some(t) = crate::tags::lookup(&core.client, &info).await {
+                let ffmpeg = bin.join(exe("ffmpeg"));
+                let _ = crate::tags::embed(&core.client, &ffmpeg, &temp, &id, &out, &t).await;
+            }
+        }
+    }
     let len = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
     let ext = out.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_string();
     // nama akhir: judul yang dipilih + ekstensi hasil

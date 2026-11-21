@@ -9,6 +9,7 @@ mod media;
 mod peicon;
 mod server;
 mod sys;
+mod tags;
 mod ui;
 
 use slint::ComponentHandle;

@@ -16,8 +16,8 @@
     :host{all:initial}
     *{box-sizing:border-box;font-family:system-ui,'Segoe UI',sans-serif}
     .pill{position:fixed;display:none;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:0;border-radius:50%;
-      background:#246bfd;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.45);opacity:.28;transition:opacity .18s ease,background .18s ease}
-    .pill.near{opacity:.7}
+      background:#246bfd;color:#fff;cursor:pointer;box-shadow:0 2px 10px rgba(0,0,0,.45);opacity:.1;transition:opacity .18s ease,background .18s ease}
+    .pill.near{opacity:.32}
     .pill:hover,.pill.on{opacity:1}
     .pill:hover{background:#1f5fe0}
     .pill svg{width:17px;height:17px}
@@ -73,7 +73,7 @@
   }
 
   // Tombol tetap ada selama video terlihat, tetapi redup (tidak mengganggu menonton).
-  // Terang penuh hanya saat kursor di atas tombol; agak terlihat saat kursor di atas video.
+  // Terang penuh hanya saat kursor di atas tombol; samar saat kursor di atas video; hampir hilang saat kursor di luar video.
   function show(v) {
     if (!enabled) return;
     ensureUi();
