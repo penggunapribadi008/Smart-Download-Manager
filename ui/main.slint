@@ -130,6 +130,26 @@ component MenuItem inherits Rectangle {
     }
 }
 
+component SortHead inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> asc: true;
+    callback clicked();
+    border-radius: 6px;
+    background: ta.has-hover ? Th.hover : transparent;
+    HorizontalLayout {
+        padding-left: 0px;
+        spacing: 4px;
+        Text { text: root.text; color: root.active ? Th.acc : Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+        Text { text: root.active ? (root.asc ? "↑" : "↓") : ""; color: Th.acc; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+        Rectangle { horizontal-stretch: 1; }
+    }
+    ta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 component RowView inherits Rectangle {
     in property <RowData> d;
     callback row-clicked(bool, bool);
@@ -314,6 +334,8 @@ export component MainWindow inherits Window {
     in property <bool> can-pause;
     in property <bool> can-resume;
     in property <bool> can-delete;
+    in property <int> sort-key: 0;
+    in property <bool> sort-asc: true;
 
     // dialog konfirmasi / peringatan
     in property <bool> dlg-open;
@@ -337,6 +359,7 @@ export component MainWindow inherits Window {
     callback resume-all();
     callback delete-selected();
     callback select-all();
+    callback sort-clicked(int);
     callback clear-selection();
     callback search-changed(string);
     callback dlg-confirm(bool);
@@ -466,12 +489,12 @@ export component MainWindow inherits Window {
                         padding-left: 12px;
                         padding-right: 8px;
                         spacing: 10px;
-                        Text { text: "Nama File"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; }
-                        Text { width: 84px; text: "Ukuran"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                        Text { width: 170px; text: "Progress"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        SortHead { horizontal-stretch: 1; text: "Nama File"; active: root.sort-key == 1; asc: root.sort-asc; clicked => { root.sort-clicked(1); } }
+                        SortHead { width: 84px; text: "Ukuran"; active: root.sort-key == 2; asc: root.sort-asc; clicked => { root.sort-clicked(2); } }
+                        SortHead { width: 170px; text: "Progress"; active: root.sort-key == 3; asc: root.sort-asc; clicked => { root.sort-clicked(3); } }
                         Text { width: 92px; text: "Kecepatan"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
                         Text { width: 64px; text: "ETA"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                        Text { width: 92px; text: "Status"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        SortHead { width: 92px; text: "Status"; active: root.sort-key == 4; asc: root.sort-asc; clicked => { root.sort-clicked(4); } }
                         Rectangle { width: 76px; }
                     }
                     Rectangle { height: 1px; background: Th.line; }

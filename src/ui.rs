@@ -144,6 +144,8 @@ struct State {
     kind: String,
     q: String,
     anchor: Option<String>,
+    sort_key: i32,
+    sort_asc: bool,
     view_ids: Vec<String>,
     pending: Pending,
     last_sig: u64,
@@ -161,6 +163,8 @@ thread_local! {
         kind: "all".into(),
         q: String::new(),
         anchor: None,
+        sort_key: 0,
+        sort_asc: true,
         view_ids: Vec::new(),
         pending: Pending::None,
         last_sig: 0,
@@ -236,7 +240,7 @@ fn refresh(ui: &MainWindow) {
         let q = s.q.clone();
         let (lib, kind) = (s.lib.clone(), s.kind.clone());
 
-        let view: Vec<&Download> = s
+        let mut view: Vec<&Download> = s
             .items
             .iter()
             .filter(|i| {
@@ -245,6 +249,27 @@ fn refresh(ui: &MainWindow) {
                     && (q.is_empty() || i.filename.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
             })
             .collect();
+        // urutkan sesuai kolom yang diklik (1 nama, 2 ukuran, 3 progress, 4 status); 0 = urutan asli
+        if s.sort_key != 0 {
+            let pct = |d: &Download| -> f64 {
+                if d.size > 0 {
+                    (d.downloaded as f64 / d.size as f64).min(1.0)
+                } else if d.status == "done" {
+                    1.0
+                } else {
+                    0.0
+                }
+            };
+            view.sort_by(|a, b| {
+                let o = match s.sort_key {
+                    1 => a.filename.to_lowercase().cmp(&b.filename.to_lowercase()),
+                    2 => a.size.cmp(&b.size),
+                    3 => pct(a).partial_cmp(&pct(b)).unwrap_or(std::cmp::Ordering::Equal),
+                    _ => status_text(&a.status).cmp(status_text(&b.status)),
+                };
+                if s.sort_asc { o } else { o.reverse() }
+            });
+        }
         let view_ids: Vec<String> = view.iter().map(|d| d.id.clone()).collect();
         let rows: Vec<RowData> = view.iter().map(|d| row_data(d, s.sel.contains(&d.id))).collect();
 
@@ -317,6 +342,8 @@ fn refresh(ui: &MainWindow) {
         ui.set_can_pause(scope.iter().any(|d| d.status == "running"));
         ui.set_can_resume(scope.iter().any(|d| can_resume(&d.status)));
         ui.set_can_delete(!targets.is_empty());
+        ui.set_sort_key(s.sort_key);
+        ui.set_sort_asc(s.sort_asc);
 
         s.rows.set_vec(rows);
         s.nav_lib.set_vec(nav_lib);
@@ -406,7 +433,17 @@ fn center_window(win: &slint::Window) -> bool {
 
 /// Tampilkan dialog; bila baru dibuka, letakkan di tengah jendela utama.
 pub fn show_centered<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool)) {
-    let fresh = !c.window().is_visible();
+    show_centered_opt(c, set_top, false);
+}
+
+/// Sama seperti `show_centered`, tetapi selalu ditengahkan ulang (mis. saat unduhan selesai),
+/// meski dialog sedang terlihat, diminimize, atau sudah digeser pengguna.
+pub fn show_centered_force<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool)) {
+    show_centered_opt(c, set_top, true);
+}
+
+fn show_centered_opt<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool), force: bool) {
+    let fresh = force || !c.window().is_visible();
     // Naikkan ke paling depan: nyalakan "selalu di atas" sebentar, lalu lepas lagi
     // supaya dialog tidak menutupi aplikasi lain selamanya.
     set_top(c, true);
@@ -417,6 +454,15 @@ pub fn show_centered<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool))
         slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
             if let Some(c) = weak.upgrade() {
                 set_top(&c, false);
+            }
+        });
+    }
+    if force {
+        // ukuran jendela bisa berubah saat tampilan berganti (progres -> selesai): tengahkan lagi
+        let weak = c.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(80), move || {
+            if let Some(c) = weak.upgrade() {
+                center_window(c.window());
             }
         });
     }
@@ -766,6 +812,21 @@ pub fn init(ui: &MainWindow, c: Arc<Core>) {
             if let Some(ui) = w.upgrade() {
                 refresh(&ui);
             }
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_sort_clicked(move |k| {
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            if s.sort_key == k {
+                s.sort_asc = !s.sort_asc; // klik lagi: balik urutan (A-Z <-> Z-A)
+            } else {
+                s.sort_key = k;
+                s.sort_asc = true;
+            }
+        });
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
         }
     });
     let w = ui.as_weak();

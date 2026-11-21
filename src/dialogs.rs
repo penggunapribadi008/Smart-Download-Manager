@@ -256,7 +256,7 @@ fn paint_meta() {
     paint_type(&win);
 }
 
-/// Kartu jenis file di kanan dialog: ikon sesuai ekstensi, ".EXE", dan ukuran.
+/// Kartu jenis file di kanan dialog: ikon sesuai ekstensi, "EXE" (tanpa titik), dan ukuran.
 fn paint_type(win: &NewDialog) {
     let name = win.get_filename().to_string();
     let (icon, tint) = ui::file_type(&name);
@@ -264,7 +264,7 @@ fn paint_type(win: &NewDialog) {
     win.set_type_tint(tint);
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_uppercase()).filter(|e| !e.is_empty() && e.len() <= 8);
     win.set_ext_text(match ext {
-        Some(e) => format!(".{}", e),
+        Some(e) => e,
         None => if name.is_empty() { String::new() } else { "FILE".to_string() },
     }
     .into());
@@ -790,6 +790,9 @@ fn render(p: &mut Prog, d: &Download) {
     if d.status == "done" {
         p.finished = true;
         fill_done(w, d);
+        // unduhan selesai: dialog dimunculkan lagi di tengah dan paling depan
+        // (seperti dialog unduhan), walau tadinya diminimize atau digeser
+        crate::ui::show_centered_force(w, ProgressDialog::set_top_most);
         return;
     }
     let pct = if d.size > 0 { (d.downloaded as f64 / d.size as f64).min(1.0) } else { 0.0 };

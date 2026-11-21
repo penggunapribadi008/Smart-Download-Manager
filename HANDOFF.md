@@ -141,3 +141,10 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Catatan
 - Kode belum pernah dikompilasi oleh penulisnya; jika build gagal, kirim log error ke Claude.
+
+- 2026-11-21 (v0.5.0-dev, build25 -> perbaikan): empat permintaan Rama (belum dikompilasi di sandbox, tanpa Rust):
+  1. Dialog "Unduhan selesai": saat status berubah ke selesai, `render()` memanggil `ui::show_centered_force` (baru di `ui.rs`): selalu ditengahkan ulang (+ sekali lagi 80 ms kemudian karena ukuran jendela berubah) dan dinaikkan ke paling depan lewat `always-on-top` sementara, sama seperti dialog unduhan, walau tadinya diminimize/digeser.
+  2. Dialog Unduhan baru, kartu jenis file: teks ekstensi 16px -> 11px dan titik dihapus (`EXE`, bukan `.EXE`) di `paint_type` (`dialogs.rs`) + `ui/dialogs.slint`.
+  3. Sortir kolom di tabel utama: klik Nama File / Ukuran / Progress / Status; klik pertama naik (A-Z, kecil-besar), klik lagi turun (Z-A). Tanda panah ↑/↓ di kolom aktif. State `sort_key`/`sort_asc` di `State` (`ui.rs`), diurutkan di `refresh()` sebelum `view_ids` dibuat (jadi klik baris, seleksi, dsb tetap cocok). Komponen `SortHead` di `ui/main.slint`. Status diurutkan berdasarkan teks (abjad).
+  4. Ikon baru dari `icon-v4-1.png` (bola dunia + panah hijau): `icons/icon.png`, `icons/icon.ico` (16-256), `app-icon.png`, dan ikon ekstensi (`extensions/chromium/icon16/48/128.png`); `extension-store/*.zip` dibuat ulang dari folder ekstensi. Ekstensi perlu di-reload di chrome://extensions agar ikonnya berganti.
+
