@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 0.5.0-dev. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 0.5.0-dev (build 27). Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -148,3 +148,7 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   3. Sortir kolom di tabel utama: klik Nama File / Ukuran / Progress / Status; klik pertama naik (A-Z, kecil-besar), klik lagi turun (Z-A). Tanda panah ↑/↓ di kolom aktif. State `sort_key`/`sort_asc` di `State` (`ui.rs`), diurutkan di `refresh()` sebelum `view_ids` dibuat (jadi klik baris, seleksi, dsb tetap cocok). Komponen `SortHead` di `ui/main.slint`. Status diurutkan berdasarkan teks (abjad).
   4. Ikon baru dari `icon-v4-1.png` (bola dunia + panah hijau): `icons/icon.png`, `icons/icon.ico` (16-256), `app-icon.png`, dan ikon ekstensi (`extensions/chromium/icon16/48/128.png`); `extension-store/*.zip` dibuat ulang dari folder ekstensi. Ekstensi perlu di-reload di chrome://extensions agar ikonnya berganti.
 
+
+- 2026-11-22 (v0.5.0-dev, build 27): dua permintaan Rama:
+  1. Ikon app terlihat pecah/pixelated. Penyebab: ikon .exe diperkecil Slint (renderer software, tanpa mipmap) langsung dari 128 px ke 22-40 px, dan ikon kecil (32/48 px) diperbesar kasar; ikon 24-bit/8-bit juga tampil dengan latar buram karena AND mask tidak dipakai. Perbaikan: `peicon.rs` kini memakai `resize_rgba` (Lanczos3, alpha di-premultiply), mendukung DIB 4/8/24/32-bit + AND mask, master maksimal 128 px. `dialogs.rs`: `icon_buf` menyiapkan ikon 2x ukuran tampil (daftar 22 -> 44 px, progres 28 -> 56 px, dialog Unduhan baru 40 -> 80 px) dan di-cache per ukuran; `exe_icon(d, px)` kini punya parameter ukuran. Belum dikompilasi (sandbox tanpa Rust): bila gagal, cek `icon_buf`/`resize_rgba` (tipe `image::RgbaImage`, `Arc<Rgba>`).
+  2. Pop-up unduh di video (`content.js`, ekstensi 0.5.1): tombol kini disisipkan di bar kontrol pemutar, di antara subtitle dan pengaturan (YouTube, video.js, Plyr, JW Player, serta heuristik barisan tombol untuk pemutar lain). Pemutar yang tidak dikenal memakai tombol bulat cadangan di sudut video. Warna biru diganti hitam transparan (menu `rgba(0,0,0,.82)`, ikon putih, hover putih transparan). Menu naik ke atas dari tombol bar; ikut pindah ke elemen layar penuh agar terlihat saat fullscreen. Diuji struktur injeksi YouTube di jsdom (urutan: subtitle | SDM | pengaturan); tampilan sebenarnya belum diuji di browser. Perlu reload ekstensi di chrome://extensions.

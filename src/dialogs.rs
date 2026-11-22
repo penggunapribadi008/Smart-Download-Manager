@@ -119,11 +119,28 @@ fn pick_folder(title: &'static str, start: String, apply: impl FnOnce(String) + 
 // =====================================================================
 
 type FavBuf = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
-static ICONS: std::sync::OnceLock<std::sync::Mutex<HashMap<String, Option<FavBuf>>>> = std::sync::OnceLock::new();
+type IconMap = HashMap<String, Option<Arc<crate::peicon::Rgba>>>;
+static ICONS: std::sync::OnceLock<std::sync::Mutex<IconMap>> = std::sync::OnceLock::new();
+static ICONS_SCALED: std::sync::OnceLock<std::sync::Mutex<HashMap<(String, u32), FavBuf>>> = std::sync::OnceLock::new();
 static ICON_PENDING: std::sync::OnceLock<std::sync::Mutex<HashSet<String>>> = std::sync::OnceLock::new();
 
-fn icons() -> &'static std::sync::Mutex<HashMap<String, Option<FavBuf>>> {
+fn icons() -> &'static std::sync::Mutex<IconMap> {
     ICONS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// Ikon master (maks. 128 px) diperkecil ke `px` piksel fisik dengan Lanczos3 dan di-cache per ukuran.
+/// Slint (renderer software) tidak membuat mipmap, jadi memperkecil gambar besar langsung ke 22-40 px
+/// terlihat bergerigi; karena itu ikon disiapkan mendekati ukuran tampil (2x ukuran logis, aman untuk layar HiDPI).
+fn icon_buf(url: &str, m: &crate::peicon::Rgba, px: u32) -> FavBuf {
+    let cache = ICONS_SCALED.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let key = (url.to_string(), px);
+    if let Some(b) = cache.lock().unwrap().get(&key) {
+        return b.clone();
+    }
+    let r = crate::peicon::resize_rgba(m, px);
+    let b = FavBuf::clone_from_slice(&r.px, r.w, r.h);
+    cache.lock().unwrap().insert(key, b.clone());
+    b
 }
 
 fn icon_pending() -> &'static std::sync::Mutex<HashSet<String>> {
@@ -141,7 +158,7 @@ async fn icon_fetch(
     referer: Option<String>,
     cookies: Option<String>,
     local: Option<std::path::PathBuf>,
-) -> Option<FavBuf> {
+) -> Option<Arc<crate::peicon::Rgba>> {
     if let Some(v) = icons().lock().unwrap().get(&url) {
         return v.clone();
     }
@@ -149,20 +166,21 @@ async fn icon_fetch(
         Some(p) => crate::peicon::app_icon_file(p).await,
         None => crate::peicon::app_icon(&c.client, &url, referer.as_deref(), cookies.as_deref()).await,
     };
-    let buf = r.map(|r| FavBuf::clone_from_slice(&r.px, r.w, r.h));
+    let buf = r.map(Arc::new);
     icons().lock().unwrap().insert(url.clone(), buf.clone());
     icon_pending().lock().unwrap().remove(&url);
     buf
 }
 
 /// Ikon aplikasi dari cache; bila belum ada, diambil di latar belakang lalu daftar disegarkan.
-pub(crate) fn exe_icon(d: &Download) -> Option<slint::Image> {
+/// `px` = ukuran tampil logis; ikon disiapkan 2x-nya agar tajam di layar HiDPI.
+pub(crate) fn exe_icon(d: &Download, px: u32) -> Option<slint::Image> {
     if !is_exe(&d.filename) {
         return None;
     }
     let cached = icons().lock().unwrap().get(&d.url).cloned();
     match cached {
-        Some(Some(buf)) => Some(slint::Image::from_rgba8(buf)),
+        Some(Some(m)) => Some(slint::Image::from_rgba8(icon_buf(&d.url, &m, px * 2))),
         Some(None) => None,
         None => {
             if icon_pending().lock().unwrap().insert(d.url.clone()) {
@@ -342,11 +360,11 @@ fn check() {
         let _ = weak.upgrade_in_event_loop(move |_| apply_probe(gen, r));
         if exe {
             // ikon aplikasi yang diunduh (dibaca dari header/resource .exe lewat Range)
-            let b = icon_fetch(c, url, referer, cookies, None).await;
+            let b = icon_fetch(c, url.clone(), referer, cookies, None).await;
             let _ = weak.upgrade_in_event_loop(move |w| {
                 if nst(|s| s.gen) == Some(gen) {
                     if let Some(b) = b {
-                        w.set_fav(slint::Image::from_rgba8(b));
+                        w.set_fav(slint::Image::from_rgba8(icon_buf(&url, &b, 80)));
                         w.set_has_fav(true);
                     }
                 }
@@ -765,7 +783,7 @@ fn set_prog_icon(w: &ProgressDialog, d: &Download) {
     let (icon, tint) = ui::file_type(&d.filename);
     w.set_file_icon(icon.into());
     w.set_file_tint(tint);
-    match exe_icon(d) {
+    match exe_icon(d, 28) {
         Some(img) => {
             w.set_fav(img);
             w.set_has_fav(true);

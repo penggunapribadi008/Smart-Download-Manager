@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+#[derive(Clone)]
 pub struct Rgba {
     pub w: u32,
     pub h: u32,
@@ -109,13 +110,47 @@ fn leaf(t: &[u8], mut dir: usize, id: Option<u32>) -> Option<(u32, u32)> {
     None
 }
 
+/// Perkecil/perbesar ikon ke sisi terpanjang `target` dengan Lanczos3. Alpha di-premultiply dulu
+/// supaya tepi transparan tidak berpinggiran gelap/kotor, lalu dikembalikan ke alpha lurus.
+pub fn resize_rgba(src: &Rgba, target: u32) -> Rgba {
+    let m = src.w.max(src.h);
+    if m == 0 || m == target || target == 0 {
+        return src.clone();
+    }
+    let nw = ((src.w as u64 * target as u64 + m as u64 / 2) / m as u64).max(1) as u32;
+    let nh = ((src.h as u64 * target as u64 + m as u64 / 2) / m as u64).max(1) as u32;
+    let mut pm = src.px.clone();
+    for p in pm.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        for c in 0..3 {
+            p[c] = ((p[c] as u32 * a + 127) / 255) as u8;
+        }
+    }
+    let Some(img) = image::RgbaImage::from_raw(src.w, src.h, pm) else { return src.clone() };
+    let out = image::imageops::resize(&img, nw, nh, image::imageops::FilterType::Lanczos3);
+    let mut px = out.into_raw();
+    for p in px.chunks_exact_mut(4) {
+        let a = p[3] as u32;
+        if a == 0 {
+            p[0] = 0;
+            p[1] = 0;
+            p[2] = 0;
+        } else {
+            for c in 0..3 {
+                p[c] = (((p[c] as u32).min(a) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+    Rgba { w: nw, h: nh, px }
+}
+
 fn decode_icon(d: &[u8]) -> Option<Rgba> {
     if d.starts_with(&[0x89, b'P', b'N', b'G']) {
-        let img = image::load_from_memory(d).ok()?.thumbnail(128, 128).to_rgba8();
+        let img = image::load_from_memory(d).ok()?.to_rgba8();
         let (w, h) = img.dimensions();
         return Some(Rgba { w, h, px: img.into_raw() });
     }
-    // DIB (BITMAPINFOHEADER): tinggi disimpan dua kali lipat (XOR + AND mask)
+    // DIB (BITMAPINFOHEADER): tinggi disimpan dua kali lipat (XOR bitmap + AND mask)
     let hs = u32le(d, 0)? as usize;
     if hs < 40 {
         return None;
@@ -123,49 +158,78 @@ fn decode_icon(d: &[u8]) -> Option<Rgba> {
     let w = u32le(d, 4)?;
     let h = u32le(d, 8)? / 2;
     let bits = u16le(d, 14)?;
-    if w == 0 || h == 0 || w > 512 || h > 512 {
+    if w == 0 || h == 0 || w > 512 || h > 512 || !matches!(bits, 4 | 8 | 24 | 32) {
         return None;
     }
     let (wu, hu) = (w as usize, h as usize);
+    let clr_used = u32le(d, 32)? as usize;
+    let pal_n = if bits <= 8 {
+        if clr_used == 0 { 1usize << bits } else { clr_used.min(1usize << bits) }
+    } else {
+        0
+    };
+    let pal_off = hs;
+    let xor_off = hs + pal_n * 4;
+    let stride = (wu * bits + 31) / 32 * 4;
+    let xor_len = stride * hu;
+    if d.len() < xor_off + xor_len {
+        return None;
+    }
+    let mask_off = xor_off + xor_len;
+    let mstride = (wu + 31) / 32 * 4;
+    let has_mask = d.len() >= mask_off + mstride * hu;
+    let masked = |x: usize, sy: usize| -> bool {
+        has_mask && (d[mask_off + sy * mstride + x / 8] >> (7 - (x % 8))) & 1 == 1
+    };
+    let pal = |i: usize| -> (u8, u8, u8) {
+        if i < pal_n {
+            let p = pal_off + i * 4;
+            (d[p + 2], d[p + 1], d[p])
+        } else {
+            (0, 0, 0)
+        }
+    };
     let mut px = vec![0u8; wu * hu * 4];
-    match bits {
-        32 => {
-            if d.len() < hs + wu * hu * 4 {
-                return None;
-            }
-            for y in 0..hu {
-                let src = hs + (hu - 1 - y) * wu * 4;
-                for x in 0..wu {
-                    let (s, o) = (src + x * 4, (y * wu + x) * 4);
-                    px[o] = d[s + 2];
-                    px[o + 1] = d[s + 1];
-                    px[o + 2] = d[s];
-                    px[o + 3] = d[s + 3];
+    let mut any_alpha = false;
+    for y in 0..hu {
+        let sy = hu - 1 - y; // baris disimpan dari bawah ke atas
+        let row = xor_off + sy * stride;
+        for x in 0..wu {
+            let o = (y * wu + x) * 4;
+            let (r, g, b, a) = match bits {
+                32 => {
+                    let s = row + x * 4;
+                    (d[s + 2], d[s + 1], d[s], d[s + 3])
                 }
-            }
-            if px.chunks(4).all(|p| p[3] == 0) {
-                for p in px.chunks_mut(4) {
-                    p[3] = 255;
+                24 => {
+                    let s = row + x * 3;
+                    (d[s + 2], d[s + 1], d[s], 255)
                 }
+                8 => {
+                    let (r, g, b) = pal(d[row + x] as usize);
+                    (r, g, b, 255)
+                }
+                _ => {
+                    let byte = d[row + x / 2];
+                    let i = (if x % 2 == 0 { byte >> 4 } else { byte & 0x0f }) as usize;
+                    let (r, g, b) = pal(i);
+                    (r, g, b, 255)
+                }
+            };
+            any_alpha |= a != 0;
+            px[o] = r;
+            px[o + 1] = g;
+            px[o + 2] = b;
+            px[o + 3] = a;
+        }
+    }
+    // tanpa kanal alpha sungguhan (24/8/4-bit, atau 32-bit yang alpha-nya nol semua): pakai AND mask
+    if !(bits == 32 && any_alpha) {
+        for y in 0..hu {
+            for x in 0..wu {
+                px[(y * wu + x) * 4 + 3] = if masked(x, hu - 1 - y) { 0 } else { 255 };
             }
         }
-        24 => {
-            let stride = (wu * 3 + 3) / 4 * 4;
-            if d.len() < hs + stride * hu {
-                return None;
-            }
-            for y in 0..hu {
-                let src = hs + (hu - 1 - y) * stride;
-                for x in 0..wu {
-                    let (s, o) = (src + x * 3, (y * wu + x) * 4);
-                    px[o] = d[s + 2];
-                    px[o + 1] = d[s + 1];
-                    px[o + 2] = d[s];
-                    px[o + 3] = 255;
-                }
-            }
-        }
-        _ => return None,
     }
     Some(Rgba { w, h, px })
 }
@@ -246,7 +310,8 @@ async fn read_icon(s: Src<'_>) -> Option<Rgba> {
         let Some((rva, size)) = leaf(&tree, idir, Some(id)) else { continue };
         let Some(data) = s.range(to_raw(rva as u64), size as u64).await else { continue };
         if let Some(img) = decode_icon(&data) {
-            return Some(img);
+            // simpan sebagai master maksimal 128 px (kualitas Lanczos); dialog/daftar memperkecil lagi sesuai ukuran tampil
+            return Some(if img.w.max(img.h) > 128 { resize_rgba(&img, 128) } else { img });
         }
     }
     None
