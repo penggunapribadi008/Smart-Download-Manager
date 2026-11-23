@@ -19,6 +19,12 @@ export global Th {
     out property <color> ok: dark ? #4ade80 : #12a150;
     out property <color> err: dark ? #ff7b72 : #d92d20;
     out property <color> warn: dark ? #fbbf24 : #b45309;
+    // dialog gaya neon (Unduhan baru / Progres / Selesai)
+    out property <color> dbg: dark ? #0b1322 : #ffffff;
+    out property <color> fld: dark ? #101b30 : #f5f7fb;
+    out property <color> fln: dark ? #22324f : #dfe5ee;
+    out property <color> neon: dark ? #2f7bff : #246bfd;
+    out property <color> neon-soft: dark ? #12306a : #e3edff;
 }
 
 export global Icons {
@@ -44,6 +50,9 @@ export global Icons {
         if (n == "refresh") { return @image-url("icons/refresh.svg"); }
         if (n == "chev") { return @image-url("icons/chev.svg"); }
         if (n == "link") { return @image-url("icons/link.svg"); }
+        if (n == "grid") { return @image-url("icons/grid.svg"); }
+        if (n == "bolt") { return @image-url("icons/bolt.svg"); }
+        if (n == "timer") { return @image-url("icons/timer.svg"); }
         if (n == "t-file") { return @image-url("icons/t-file.svg"); }
         if (n == "t-exe") { return @image-url("icons/t-exe.svg"); }
         if (n == "t-zip") { return @image-url("icons/t-zip.svg"); }

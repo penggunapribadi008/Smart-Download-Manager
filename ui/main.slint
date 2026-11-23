@@ -15,7 +15,7 @@ export struct RowData {
     pct: float,
     pct-text: string,
     speed: string,
-    eta: string,
+    date: string,
     status: string,
     status-text: string,
     selected: bool,
@@ -130,6 +130,23 @@ component MenuItem inherits Rectangle {
     }
 }
 
+component FilterItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> on: false;
+    callback clicked();
+    height: 36px;
+    border-radius: 8px;
+    background: on ? Th.sel : (ta.has-hover ? Th.hover : transparent);
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        Text { text: root.label; color: root.on ? Th.acc : Th.text; font-size: 13px; font-weight: root.on ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; }
+        CIco { size: 14px; name: "check"; tint: Th.acc; visible: root.on; }
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
 component SortHead inherits Rectangle {
     in property <string> text;
     in property <bool> active: false;
@@ -234,7 +251,7 @@ component RowView inherits Rectangle {
             Text { width: 36px; text: d.pct-text; color: Th.text; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
         }
         Text { width: 92px; text: d.speed; color: d.status == "running" ? Th.text : Th.mute; font-size: 12.5px; vertical-alignment: center; }
-        Text { width: 64px; text: d.eta; color: d.status == "running" ? Th.text : Th.mute; font-size: 12.5px; vertical-alignment: center; }
+        Text { width: 108px; text: d.date; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
         // status
         Rectangle {
             width: 92px;
@@ -336,6 +353,8 @@ export component MainWindow inherits Window {
     in property <bool> can-delete;
     in property <int> sort-key: 0;
     in property <bool> sort-asc: true;
+    in property <int> date-filter: 0;
+    in property <string> date-filter-text: "Semua tanggal";
 
     // dialog konfirmasi / peringatan
     in property <bool> dlg-open;
@@ -360,6 +379,7 @@ export component MainWindow inherits Window {
     callback delete-selected();
     callback select-all();
     callback sort-clicked(int);
+    callback date-filter-clicked(int);
     callback clear-selection();
     callback search-changed(string);
     callback dlg-confirm(bool);
@@ -477,6 +497,48 @@ export component MainWindow inherits Window {
                                 ct := Text { text: root.count-text; color: Th.mute; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                             }
                         }
+                        // filter tanggal
+                        Rectangle {
+                            width: dft.preferred-width + 62px;
+                            Rectangle {
+                                height: 30px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 15px;
+                                border-width: 1px;
+                                border-color: root.date-filter != 0 ? Th.acc : Th.line;
+                                background: root.date-filter != 0 ? Th.sel : (dfa.has-hover ? Th.hover : transparent);
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 7px;
+                                    CIco { size: 15px; name: "clock"; tint: root.date-filter != 0 ? Th.acc : Th.mute; }
+                                    dft := Text { text: root.date-filter-text; color: root.date-filter != 0 ? Th.acc : Th.mute; font-size: 12px; vertical-alignment: center; }
+                                    CIco { size: 12px; name: "chev"; tint: root.date-filter != 0 ? Th.acc : Th.mute; }
+                                }
+                                dfa := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { dfp.show(); } }
+                            }
+                            dfp := PopupWindow {
+                                x: 0px;
+                                y: 36px;
+                                width: 200px;
+                                height: 192px;
+                                Rectangle {
+                                    background: Th.card;
+                                    border-radius: 10px;
+                                    border-width: 1px;
+                                    border-color: Th.line;
+                                    VerticalLayout {
+                                        padding: 6px;
+                                        spacing: 0px;
+                                        FilterItem { label: "Semua tanggal"; on: root.date-filter == 0; clicked => { root.date-filter-clicked(0); } }
+                                        FilterItem { label: "Hari ini"; on: root.date-filter == 1; clicked => { root.date-filter-clicked(1); } }
+                                        FilterItem { label: "Kemarin"; on: root.date-filter == 2; clicked => { root.date-filter-clicked(2); } }
+                                        FilterItem { label: "7 hari terakhir"; on: root.date-filter == 3; clicked => { root.date-filter-clicked(3); } }
+                                        FilterItem { label: "30 hari terakhir"; on: root.date-filter == 4; clicked => { root.date-filter-clicked(4); } }
+                                    }
+                                }
+                            }
+                        }
                         Rectangle { horizontal-stretch: 1; }
                         RoundBtn { icon: "plus"; primary: true; clicked => { root.add(); } }
                         RoundBtn { icon: "play"; enabled: root.can-resume; clicked => { root.resume-all(); } }
@@ -493,7 +555,7 @@ export component MainWindow inherits Window {
                         SortHead { width: 84px; text: "Ukuran"; active: root.sort-key == 2; asc: root.sort-asc; clicked => { root.sort-clicked(2); } }
                         SortHead { width: 170px; text: "Progress"; active: root.sort-key == 3; asc: root.sort-asc; clicked => { root.sort-clicked(3); } }
                         Text { width: 92px; text: "Kecepatan"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
-                        Text { width: 64px; text: "ETA"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+                        SortHead { width: 108px; text: "Tanggal"; active: root.sort-key == 5; asc: root.sort-asc; clicked => { root.sort-clicked(5); } }
                         SortHead { width: 92px; text: "Status"; active: root.sort-key == 4; asc: root.sort-asc; clicked => { root.sort-clicked(4); } }
                         Rectangle { width: 76px; }
                     }

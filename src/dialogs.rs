@@ -480,6 +480,11 @@ fn create_new() {
             update_ready();
         });
     });
+    win.on_copy_url(|| {
+        if let Some(w) = nwin() {
+            copy_text(&w.get_url());
+        }
+    });
     win.on_cat_pop(open_cat_popup);
     win.on_cm_new(open_cat_new);
     win.on_dlg_confirm(|| {
@@ -795,7 +800,7 @@ fn set_prog_icon(w: &ProgressDialog, d: &Download) {
 fn fill_done(w: &ProgressDialog, d: &Download) {
     w.set_file_name(d.filename.clone().into());
     set_prog_icon(w, d);
-    w.set_size_text(ui::fmt_size(d.size).into());
+    w.set_size_text(format!("{}  ·  {}", ui::fmt_size(d.size), ui::fmt_datetime(d.finished_at.unwrap_or(d.created_at))).into());
     w.set_dir_text(d.dir.clone().into());
     w.set_done(true);
 }
@@ -850,6 +855,7 @@ fn render(p: &mut Prog, d: &Download) {
         "—".to_string()
     };
     w.set_eta(eta.into());
+    w.set_date_text(ui::fmt_datetime(d.created_at).into());
     let now = Instant::now();
     if running {
         p.elapsed += now.duration_since(p.last).as_secs_f64();

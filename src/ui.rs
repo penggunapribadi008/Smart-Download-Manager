@@ -59,6 +59,103 @@ pub(crate) fn fmt_time(s: f64) -> String {
     }
 }
 
+// ---------- tanggal (waktu lokal tanpa crate tambahan) ----------
+
+#[cfg(windows)]
+fn tz_offset_secs() -> i64 {
+    #[repr(C)]
+    struct SysTime([u16; 8]);
+    #[repr(C)]
+    struct Tzi {
+        bias: i32,
+        std_name: [u16; 32],
+        std_date: SysTime,
+        std_bias: i32,
+        dst_name: [u16; 32],
+        dst_date: SysTime,
+        dst_bias: i32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetTimeZoneInformation(p: *mut Tzi) -> u32;
+    }
+    unsafe {
+        let mut t: Tzi = std::mem::zeroed();
+        let r = GetTimeZoneInformation(&mut t);
+        let extra = if r == 2 { t.dst_bias } else { t.std_bias };
+        -((t.bias + extra) as i64) * 60
+    }
+}
+
+#[cfg(not(windows))]
+fn tz_offset_secs() -> i64 {
+    0
+}
+
+/// Nomor hari (sejak 1970-01-01) menurut waktu lokal.
+fn local_day(ts: u64) -> i64 {
+    (ts as i64 + tz_offset_secs()).div_euclid(86_400)
+}
+
+/// Hari sejak epoch -> (tahun, bulan, tanggal), kalender Gregorian.
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m: u32 = if mp < 10 { (mp + 3) as u32 } else { (mp - 9) as u32 };
+    (if m <= 2 { y + 1 } else { y }, m, d)
+}
+
+const BULAN: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+
+/// "23 Nov 2026"
+pub(crate) fn fmt_date(ts: u64) -> String {
+    if ts == 0 {
+        return "—".into();
+    }
+    let (y, m, d) = civil_from_days(local_day(ts));
+    format!("{} {} {}", d, BULAN[(m - 1) as usize], y)
+}
+
+/// "23 Nov 2026, 14:05"
+pub(crate) fn fmt_datetime(ts: u64) -> String {
+    if ts == 0 {
+        return "—".into();
+    }
+    let secs = (ts as i64 + tz_offset_secs()).rem_euclid(86_400);
+    format!("{}, {:02}:{:02}", fmt_date(ts), secs / 3600, (secs % 3600) / 60)
+}
+
+fn date_ok(ts: u64, f: i32) -> bool {
+    if f == 0 {
+        return true;
+    }
+    let today = local_day(crate::engine::now());
+    let day = local_day(ts);
+    match f {
+        1 => day == today,
+        2 => day == today - 1,
+        3 => day >= today - 6,
+        4 => day >= today - 29,
+        _ => true,
+    }
+}
+
+fn date_filter_label(f: i32) -> &'static str {
+    match f {
+        1 => "Hari ini",
+        2 => "Kemarin",
+        3 => "7 hari terakhir",
+        4 => "30 hari terakhir",
+        _ => "Semua tanggal",
+    }
+}
+
 pub(crate) fn host_of(url: &str) -> String {
     reqwest::Url::parse(url)
         .ok()
@@ -146,6 +243,8 @@ struct State {
     anchor: Option<String>,
     sort_key: i32,
     sort_asc: bool,
+    /// filter tanggal: 0 semua, 1 hari ini, 2 kemarin, 3 7 hari terakhir, 4 30 hari terakhir
+    date_filter: i32,
     view_ids: Vec<String>,
     pending: Pending,
     last_sig: u64,
@@ -165,6 +264,7 @@ thread_local! {
         anchor: None,
         sort_key: 0,
         sort_asc: true,
+        date_filter: 0,
         view_ids: Vec::new(),
         pending: Pending::None,
         last_sig: 0,
@@ -197,11 +297,6 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         0.0
     };
     let run = d.status == "running";
-    let eta = if run && d.speed > 0.0 && d.size > 0 {
-        fmt_time(d.size.saturating_sub(d.downloaded) as f64 / d.speed)
-    } else {
-        "—".into()
-    };
     let speed_txt: String = if run { fmt_speed(d.speed) } else { "—".to_string() };
     let (qi, qt) = match d.status.as_str() {
         "running" => ("pause", "Jeda"),
@@ -224,7 +319,7 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         pct: pct as f32,
         pct_text: format!("{}%", (pct * 100.0).round() as u32).into(),
         speed: speed_txt.into(),
-        eta: eta.into(),
+        date: fmt_date(d.created_at).into(),
         status: d.status.clone().into(),
         status_text: status_text(&d.status).into(),
         selected,
@@ -239,6 +334,7 @@ fn refresh(ui: &MainWindow) {
         let mut s = st.borrow_mut();
         let q = s.q.clone();
         let (lib, kind) = (s.lib.clone(), s.kind.clone());
+        let df = s.date_filter;
 
         let mut view: Vec<&Download> = s
             .items
@@ -246,10 +342,11 @@ fn refresh(ui: &MainWindow) {
             .filter(|i| {
                 (lib == "all" || i.status == lib)
                     && (kind == "all" || i.category == kind)
+                    && date_ok(i.created_at, df)
                     && (q.is_empty() || i.filename.to_lowercase().contains(&q) || i.url.to_lowercase().contains(&q))
             })
             .collect();
-        // urutkan sesuai kolom yang diklik (1 nama, 2 ukuran, 3 progress, 4 status); 0 = urutan asli
+        // urutkan sesuai kolom yang diklik (1 nama, 2 ukuran, 3 progress, 4 status, 5 tanggal); 0 = urutan asli
         if s.sort_key != 0 {
             let pct = |d: &Download| -> f64 {
                 if d.size > 0 {
@@ -265,6 +362,7 @@ fn refresh(ui: &MainWindow) {
                     1 => a.filename.to_lowercase().cmp(&b.filename.to_lowercase()),
                     2 => a.size.cmp(&b.size),
                     3 => pct(a).partial_cmp(&pct(b)).unwrap_or(std::cmp::Ordering::Equal),
+                    5 => a.created_at.cmp(&b.created_at),
                     _ => status_text(&a.status).cmp(status_text(&b.status)),
                 };
                 if s.sort_asc { o } else { o.reverse() }
@@ -344,6 +442,8 @@ fn refresh(ui: &MainWindow) {
         ui.set_can_delete(!targets.is_empty());
         ui.set_sort_key(s.sort_key);
         ui.set_sort_asc(s.sort_asc);
+        ui.set_date_filter(s.date_filter);
+        ui.set_date_filter_text(date_filter_label(s.date_filter).into());
 
         s.rows.set_vec(rows);
         s.nav_lib.set_vec(nav_lib);
@@ -812,6 +912,13 @@ pub fn init(ui: &MainWindow, c: Arc<Core>) {
             if let Some(ui) = w.upgrade() {
                 refresh(&ui);
             }
+        }
+    });
+    let w = ui.as_weak();
+    ui.on_date_filter_clicked(move |k| {
+        ST.with(|st| st.borrow_mut().date_filter = k);
+        if let Some(ui) = w.upgrade() {
+            refresh(&ui);
         }
     });
     let w = ui.as_weak();
