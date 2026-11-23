@@ -256,21 +256,8 @@ fn paint_cat() {
 
 fn paint_meta() {
     let Some(win) = nwin() else { return };
-    let info = nst(|s| s.info.clone()).flatten();
-    let text = match info {
-        None => String::new(),
-        Some(i) => {
-            let conns = core().settings.lock().unwrap().connections;
-            let size = if i.size > 0 { ui::fmt_size(i.size) } else { "Ukuran tidak diketahui".to_string() };
-            let c = std::cmp::max(1, std::cmp::min(conns, (i.size / 1_048_576) as u32));
-            if i.resumable {
-                format!("{}  ·  {} koneksi paralel", size, c)
-            } else {
-                format!("{}  ·  1 koneksi (server tidak mendukung resume)", size)
-            }
-        }
-    };
-    win.set_meta(text.into());
+    // teks ukuran / "koneksi paralel" di bawah form sudah dihapus; ukuran tampil di kartu kanan
+    win.set_meta("".into());
     paint_type(&win);
 }
 
@@ -334,7 +321,7 @@ fn check() {
         win.set_video_offer(false);
         win.set_has_fav(false);
         nst(|s| s.info = None);
-        hint("Tempel tautan http atau https", !url.is_empty());
+        hint(if url.is_empty() { "" } else { "Tempel tautan http atau https" }, !url.is_empty());
         paint_meta();
         update_ready();
         return;
@@ -364,7 +351,7 @@ fn check() {
             let _ = weak.upgrade_in_event_loop(move |w| {
                 if nst(|s| s.gen) == Some(gen) {
                     if let Some(b) = b {
-                        w.set_fav(slint::Image::from_rgba8(icon_buf(&url, &b, 80)));
+                        w.set_fav(slint::Image::from_rgba8(icon_buf(&url, &b, 96)));
                         w.set_has_fav(true);
                     }
                 }
@@ -381,7 +368,6 @@ fn apply_probe(gen: u64, r: Result<ProbeInfo, String>) {
     match r {
         Ok(info) => {
             let (manual_name, manual_cat) = nst(|s| (s.manual_name, s.manual_cat)).unwrap_or((false, false));
-            let https = info.https;
             let fname = info.filename.clone();
             let cat = info.category.clone();
             nst(|s| s.info = Some(info));
@@ -394,7 +380,7 @@ fn apply_probe(gen: u64, r: Result<ProbeInfo, String>) {
             } else {
                 paint_cat();
             }
-            hint(if https { "Tautan valid  ·  Koneksi aman HTTPS" } else { "Tautan valid" }, false);
+            hint("", false);
         }
         Err(e) => {
             nst(|s| s.info = None);
@@ -737,7 +723,7 @@ fn go_media(kind: &str) {
 }
 
 fn paint_defaults(win: &NewDialog) {
-    win.set_hint("Tempel tautan http atau https".into());
+    win.set_hint("".into());
     win.set_ready(false);
 }
 
@@ -788,7 +774,7 @@ fn set_prog_icon(w: &ProgressDialog, d: &Download) {
     let (icon, tint) = ui::file_type(&d.filename);
     w.set_file_icon(icon.into());
     w.set_file_tint(tint);
-    match exe_icon(d, 28) {
+    match exe_icon(d, 36) {
         Some(img) => {
             w.set_fav(img);
             w.set_has_fav(true);

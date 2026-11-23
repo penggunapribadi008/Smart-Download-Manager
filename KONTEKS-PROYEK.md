@@ -161,3 +161,9 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   5. `common.slint`: token tema baru `Th.dbg/fld/fln/neon/neon-soft` (dipakai dialog saja; jendela utama tidak berubah) + ikon glyph UI baru `grid`, `bolt`, `timer`.
   Diperiksa: semua .slint lolos kompilasi (paket Python slint 1.19) dan dirender di Xvfb (mode terang). Kode Rust belum dikompilasi (sandbox tanpa cargo): bila build gagal, cek `ui.rs` (`date_ok`, `civil_from_days`, `tz_offset_secs`) dan `dialogs.rs` (`on_copy_url`).
   Catatan: bingkai jendela tetap bawaan Windows (title bar kustom seperti di gambar belum dibuat).
+
+- 2026-11-23 (v0.5.0-dev, build 30): revisi dari build 29 (Rama: kotak terlalu tinggi/"gembuk", teks bawah dialog dihapus, ikon app pixelated lagi):
+  1. Kotak diperpendek: kolom/tombol 46/44px -> 36-38px, radius 10px, font 13-13.5px; dialog Unduhan baru 740x264, Progres 600x262, Selesai 600x166 (`ui/dialogs.slint`).
+  2. Dialog Unduhan baru: baris ukuran + "N koneksi paralel" dan teks "Tautan valid · Koneksi aman HTTPS" DIHAPUS (`paint_meta` kini hanya mengosongkan `meta`; hint valid dikosongkan). Pesan galat tautan dan tawaran "Unduh sebagai video/audio" dipindah ke bar bawah (antara tombol antrian dan Mulai unduh) supaya jarak antar baris form rata. Ukuran file tetap tampil di kartu kanan.
+  3. Ikon app pixelated lagi: penyebabnya di build 29 ukuran tampil ikon diubah tanpa menyesuaikan buffer (aturan: buffer = TEPAT 2x ukuran tampil karena Slint software tanpa mipmap). Kini: Unduhan baru 48px -> `icon_buf(.., 96)`; Progres dan Selesai 36px -> `exe_icon(d, 36)` (buffer 72); daftar utama tetap 22px (44). JANGAN ubah ukuran tampil ikon tanpa mengubah buffer-nya.
+  Berkas berubah: `ui/dialogs.slint`, `src/dialogs.rs`, `KONTEKS-PROYEK.md`. Rust belum dikompilasi (sandbox tanpa cargo).
