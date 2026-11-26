@@ -193,14 +193,14 @@ pub(crate) fn type_label(name: &str) -> String {
         .unwrap_or_else(|| "—".to_string())
 }
 
-/// Ekstensi arsip (".zip", ".rar", ...) bila berkas berupa arsip; arsip dibuka dengan aplikasi default
-/// (mis. WinRAR) dan memakai ikon aplikasi itu.
-pub(crate) fn archive_ext(name: &str) -> Option<String> {
+/// Ekstensi (".rar", ".mp4", ".pdf", ...) yang ikonnya diambil dari aplikasi default pengguna.
+/// .exe dikecualikan karena ikonnya dibaca dari dalam berkasnya sendiri.
+pub(crate) fn assoc_ext(name: &str) -> Option<String> {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
-    match ext.as_str() {
-        "zip" | "rar" | "7z" | "gz" | "tgz" | "tar" | "bz2" | "xz" => Some(format!(".{}", ext)),
-        _ => None,
+    if ext.is_empty() || ext.len() > 6 || ext == "exe" || !ext.chars().all(|c| c.is_ascii_alphanumeric()) {
+        return None;
     }
+    Some(format!(".{}", ext))
 }
 
 /// Ikon dan warna sesuai jenis file (berdasarkan ekstensi), supaya tampilannya tidak seragam.
@@ -840,11 +840,9 @@ pub fn init(ui: &MainWindow, c: Arc<Core>) {
     ui.on_row_double_clicked(move |i| {
         let Some(id) = id_at(i) else { return };
         if core().get(&id).map(|d| d.status == "done").unwrap_or(false) {
-            // klik ganda pada unduhan selesai: arsip (zip/rar/7z...) dibuka dengan aplikasi default (WinRAR dll.),
-            // jenis lain membuka folder tempat file berada (file ikut terpilih)
-            let is_arc = core().get(&id).map(|d| archive_ext(&d.filename).is_some()).unwrap_or(false);
-            let r = if is_arc { sys::open_file(core(), &id) } else { sys::open_folder(core(), &id) };
-            if let Err(e) = r {
+            // klik ganda pada unduhan selesai = buka FILE dengan aplikasi default jenisnya
+            // (WinRAR untuk rar/zip, pemutar untuk audio/video, dst). Folder: tombol/menu "Buka folder".
+            if let Err(e) = sys::open_file(core(), &id) {
                 if let Some(ui) = w.upgrade() {
                     show_alert(&ui, "Tidak bisa dibuka", &e);
                 }

@@ -184,25 +184,29 @@ async fn icon_fetch(
     buf
 }
 
+/// Ikon aplikasi default untuk ekstensi `name` (di-cache per ekstensi selama aplikasi berjalan).
+pub(crate) fn assoc_image(name: &str, px: u32) -> Option<slint::Image> {
+    let ext = ui::assoc_ext(name)?;
+    let key = format!("assoc:{}", ext);
+    let cached = icons().lock().unwrap().get(&key).cloned();
+    let m = match cached {
+        Some(v) => v,
+        None => {
+            let v = crate::sys::assoc_icon(&ext).map(Arc::new);
+            icons().lock().unwrap().insert(key.clone(), v.clone());
+            v
+        }
+    };
+    m.map(|m| slint::Image::from_rgba8(icon_buf(&key, &m, px * 2)))
+}
+
 /// Ikon aplikasi dari cache; bila belum ada, diambil di latar belakang lalu daftar disegarkan.
 /// `px` = ukuran tampil logis; ikon disiapkan 2x-nya agar tajam di layar HiDPI.
 pub(crate) fn exe_icon(d: &Download, px: u32) -> Option<slint::Image> {
-    // arsip (zip/rar/7z...): ikon aplikasi default pengguna (mis. WinRAR); bila tidak ada, ikon oranye bawaan
-    if let Some(ext) = ui::archive_ext(&d.filename) {
-        let key = format!("assoc:{}", ext);
-        let cached = icons().lock().unwrap().get(&key).cloned();
-        let m = match cached {
-            Some(v) => v,
-            None => {
-                let v = crate::sys::assoc_icon(&ext).map(Arc::new);
-                icons().lock().unwrap().insert(key.clone(), v.clone());
-                v
-            }
-        };
-        return m.map(|m| slint::Image::from_rgba8(icon_buf(&key, &m, px * 2)));
-    }
+    // selain .exe: ikon aplikasi default pengguna untuk jenis itu (WinRAR, pemutar video/audio, dst);
+    // bila tidak ada (default-nya Explorer / belum ada), None -> ikon bawaan berwarna
     if !is_exe(&d.filename) {
-        return None;
+        return assoc_image(&d.filename, px);
     }
     let cached = icons().lock().unwrap().get(&d.url).cloned();
     match cached {
@@ -293,6 +297,16 @@ fn paint_type(win: &NewDialog) {
     let (icon, tint) = ui::file_type(&name);
     win.set_type_icon(icon.into());
     win.set_type_tint(tint);
+    // bukan .exe (ikon .exe diatur dari isi berkas): pakai ikon aplikasi default untuk jenis ini
+    if !is_exe(&name) {
+        match assoc_image(&name, 48) {
+            Some(img) => {
+                win.set_fav(img);
+                win.set_has_fav(true);
+            }
+            None => win.set_has_fav(false),
+        }
+    }
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_uppercase()).filter(|e| !e.is_empty() && e.len() <= 8);
     win.set_ext_text(match ext {
         Some(e) => e,
@@ -1442,7 +1456,7 @@ pub fn open_settings() {
             Ok(r) => {
                 w.set_ext_msg(
                     format!(
-                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.crx dari Explorer ke halaman itu. Bila browser menolak .crx, seret file .zip di folder yang sama. Lokasi file: {}",
+                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.zip dari Explorer ke halaman itu. Selesai. Lokasi file: {}",
                         r
                     )
                     .into(),
@@ -1455,7 +1469,7 @@ pub fn open_settings() {
         let Some(w) = swin() else { return };
         match crate::ext::open_folder(core()) {
             Ok(path) => {
-                w.set_ext_msg(format!("File ekstensi (.crx, cadangan .zip) ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
+                w.set_ext_msg(format!("File ekstensi (.zip) ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
             }
             Err(e) => w.set_ext_msg(e.into()),
         }
