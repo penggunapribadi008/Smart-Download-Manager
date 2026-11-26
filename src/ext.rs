@@ -1,4 +1,4 @@
-//! Ekstensi browser: kemas ekstensi jadi satu file .zip lalu buka halaman ekstensi browser.
+//! Ekstensi browser: sediakan ekstensi sebagai satu file .crx (cadangan .zip) lalu buka halaman ekstensi browser.
 
 use crate::engine::Core;
 use crate::sys;
@@ -24,14 +24,24 @@ fn ext_files() -> Vec<(&'static str, &'static [u8])> {
 const CHROME_STORE_URL: &str = "";
 const EDGE_STORE_URL: &str = "";
 
-/// Nama file ekstensi tunggal yang diseret pengguna ke halaman ekstensi browser.
+/// Paket CRX3 siap seret (dibuat oleh tools/build_crx.py, ditanam saat kompilasi).
+const CRX_BYTES: &[u8] = include_bytes!("../extension-store/SmartDownloadManager-Extension.crx");
+const CRX_NAME: &str = "SmartDownloadManager-Extension.crx";
+/// Cadangan bila browser menolak .crx dari luar toko: .zip yang sama, diterima sebagai ekstensi "unpacked".
 const ZIP_NAME: &str = "SmartDownloadManager-Extension.zip";
 
-/// Kemas seluruh ekstensi menjadi SATU file .zip (manifest.json di akar arsip, seperti yang
-/// diminta Chrome/Edge/Brave saat file diseret ke halaman ekstensi dengan Mode pengembang menyala).
-/// Selalu ditulis ulang dari berkas yang tertanam di aplikasi, jadi isinya pasti versi terbaru.
+/// Tulis file ekstensi tunggal ke folder data: .crx (utama, untuk diseret ke halaman ekstensi) dan .zip
+/// (cadangan). Selalu ditulis ulang dari berkas yang tertanam di aplikasi, jadi pasti versi terbaru.
+/// Mengembalikan path .crx.
 fn prepare_ext(core: &Core) -> Result<PathBuf, String> {
     std::fs::create_dir_all(&core.data_dir).map_err(|e| e.to_string())?;
+    let crx = core.data_dir.join(CRX_NAME);
+    std::fs::write(&crx, CRX_BYTES).map_err(|e| format!("Gagal membuat file ekstensi: {}", e))?;
+    write_zip(core)?;
+    Ok(crx)
+}
+
+fn write_zip(core: &Core) -> Result<PathBuf, String> {
     let path = core.data_dir.join(ZIP_NAME);
     let f = std::fs::File::create(&path).map_err(|e| format!("Gagal membuat file ekstensi: {}", e))?;
     let mut w = zip::ZipWriter::new(f);
@@ -44,14 +54,14 @@ fn prepare_ext(core: &Core) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Tampilkan file ekstensi (.zip) di Explorer dengan berkas terpilih, siap diseret ke browser.
+/// Tampilkan file ekstensi (.crx) di Explorer dengan berkas terpilih, siap diseret ke browser.
 pub fn open_folder(core: &Core) -> Result<String, String> {
     let zip = prepare_ext(core)?;
     sys::open_path(&zip, true);
     Ok(zip.to_string_lossy().to_string())
 }
 
-/// Hasil "store" bila halaman toko dibuka; selain itu path file .zip ekstensi yang harus diseret ke browser.
+/// Hasil "store" bila halaman toko dibuka; selain itu path file .crx ekstensi yang harus diseret ke browser.
 pub fn install(core: &Core, browser: &str) -> Result<String, String> {
     let store = match browser {
         "edge" => EDGE_STORE_URL,

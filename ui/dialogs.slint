@@ -958,7 +958,7 @@ export component SettingsDialog inherits Window {
     in-out property <string> kbps;
     in-out property <int> unit-index: 1;
     in-out property <string> tmp;
-    in property <string> ext-msg: "Klik salah satu browser. Halaman ekstensi browser terbuka dan file ekstensi (.zip) ditampilkan di Explorer. Nyalakan Mode pengembang di halaman ekstensi, lalu seret file .zip itu ke halaman tersebut. Pairing berjalan otomatis, tidak perlu token.";
+    in property <string> ext-msg: "Klik salah satu browser. Halaman ekstensi browser terbuka dan file ekstensi (.crx) ditampilkan di Explorer. Nyalakan Mode pengembang di halaman ekstensi, lalu seret file .crx itu ke halaman tersebut. Pairing berjalan otomatis, tidak perlu token.";
     in property <string> version;
 
     in property <bool> dlg-open;
@@ -1051,9 +1051,9 @@ export component SettingsDialog inherits Window {
                             DBtn { width: 66px; text: "Brave"; clicked => { root.install-browser("brave"); } }
                         }
                         SRow {
-                            title: "File ekstensi (.zip)";
-                            desc: "Satu file berisi seluruh ekstensi, siap diseret ke halaman ekstensi browser. Selalu versi terbaru.";
-                            DBtn { width: 150px; text: "Tampilkan file .zip"; clicked => { root.open-ext-folder(); } }
+                            title: "File ekstensi (.crx)";
+                            desc: "Satu file berisi seluruh ekstensi, siap diseret ke halaman ekstensi browser (cadangan .zip ada di folder yang sama).";
+                            DBtn { width: 150px; text: "Tampilkan file .crx"; clicked => { root.open-ext-folder(); } }
                         }
                     }
                     Rectangle {

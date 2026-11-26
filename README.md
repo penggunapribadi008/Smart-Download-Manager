@@ -18,10 +18,12 @@ Lokal (opsional, butuh Rust stable): `cargo check` atau `cargo run`.
 
 ## Memasang ekstensi browser (Chrome / Edge / Brave)
 
-Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi mengemas ekstensi menjadi **satu file**
-(`SmartDownloadManager-Extension.zip`), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
-Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **seret file .zip itu ke halaman tersebut**. Selesai.
-Tombol **Tampilkan file .zip** menampilkan file yang sama kapan saja. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
+Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi sebagai **satu file**
+(`SmartDownloadManager-Extension.crx`, cadangan `.zip` di folder yang sama), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
+Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **seret file .crx itu ke halaman tersebut**. Bila browser menolak .crx (Chrome membatasi paket di luar toko), seret file .zip.
+Tombol **Tampilkan file .crx** menampilkan file yang sama kapan saja.
+
+Paket .crx ditanam saat kompilasi dari `extension-store/SmartDownloadManager-Extension.crx`. **Setiap kali isi `extensions/chromium` berubah, jalankan `python tools/build_crx.py`** (butuh `pip install cryptography`) lalu commit file .crx hasilnya. Jangan hapus `extension-store/extension-key.pem` agar ID ekstensi tetap sama. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
 
 Pemasangan 1 klik hanya bisa lewat toko ekstensi (Chrome Web Store / Edge Add-ons). Lihat `extension-store/PUBLIKASI.md`.
 Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src/ext.rs`; tombolnya otomatis membuka halaman toko.

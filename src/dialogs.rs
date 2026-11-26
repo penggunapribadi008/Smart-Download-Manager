@@ -91,6 +91,18 @@ fn remove_custom_cat(key: &str) {
     core().save_settings(s);
 }
 
+/// Tautan yang jelas-jelas berkas (installer, arsip, video langsung...), bukan halaman video.
+fn looks_like_file(url: &str) -> bool {
+    let path = reqwest::Url::parse(url).map(|u| u.path().to_string()).unwrap_or_default();
+    let last = path.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
+    let ext = last.rsplit_once('.').map(|(_, e)| e.to_string()).unwrap_or_default();
+    matches!(
+        ext.as_str(),
+        "exe" | "msi" | "msix" | "zip" | "rar" | "7z" | "gz" | "tgz" | "tar" | "bz2" | "xz" | "iso" | "dmg" | "pkg"
+            | "deb" | "rpm" | "apk" | "appimage" | "pdf" | "mp4" | "mkv" | "webm" | "mp3" | "m4a" | "flac" | "wav"
+    )
+}
+
 fn is_video_host(url: &str) -> bool {
     const HOSTS: [&str; 14] = [
         "youtube.com", "youtu.be", "vimeo.com", "dailymotion.com", "twitch.tv", "tiktok.com", "facebook.com",
@@ -175,6 +187,20 @@ async fn icon_fetch(
 /// Ikon aplikasi dari cache; bila belum ada, diambil di latar belakang lalu daftar disegarkan.
 /// `px` = ukuran tampil logis; ikon disiapkan 2x-nya agar tajam di layar HiDPI.
 pub(crate) fn exe_icon(d: &Download, px: u32) -> Option<slint::Image> {
+    // arsip (zip/rar/7z...): ikon aplikasi default pengguna (mis. WinRAR); bila tidak ada, ikon oranye bawaan
+    if let Some(ext) = ui::archive_ext(&d.filename) {
+        let key = format!("assoc:{}", ext);
+        let cached = icons().lock().unwrap().get(&key).cloned();
+        let m = match cached {
+            Some(v) => v,
+            None => {
+                let v = crate::sys::assoc_icon(&ext).map(Arc::new);
+                icons().lock().unwrap().insert(key.clone(), v.clone());
+                v
+            }
+        };
+        return m.map(|m| slint::Image::from_rgba8(icon_buf(&key, &m, px * 2)));
+    }
     if !is_exe(&d.filename) {
         return None;
     }
@@ -326,16 +352,10 @@ fn check() {
         update_ready();
         return;
     }
-    if is_video_host(&url) {
-        nst(|s| s.info = None);
-        win.set_has_fav(false);
-        win.set_video_offer(true);
-        hint("Tautan video terdeteksi.", false);
-        paint_meta();
-        update_ready();
-        return;
-    }
-    win.set_video_offer(false);
+    // situs video: tawarkan unduh video, tetapi tautan ke berkas langsung (mis. installer di tiktok.com)
+    // tetap diperiksa sebagai unduhan biasa
+    let vh = is_video_host(&url) && !looks_like_file(&url);
+    win.set_video_offer(vh);
     hint("Memeriksa tautan…", false);
     let (referer, cookies) = nst(|s| (s.referer.clone(), s.cookies.clone())).unwrap_or_default();
     win.set_has_fav(false);
@@ -344,7 +364,7 @@ fn check() {
     host::spawn(async move {
         let r = engine::probe(&c.client, &url, referer.as_deref(), cookies.as_deref()).await;
         let exe = matches!(&r, Ok(i) if is_exe(&i.filename));
-        let _ = weak.upgrade_in_event_loop(move |_| apply_probe(gen, r));
+        let _ = weak.upgrade_in_event_loop(move |_| apply_probe(gen, r, vh));
         if exe {
             // ikon aplikasi yang diunduh (dibaca dari header/resource .exe lewat Range)
             let b = icon_fetch(c, url.clone(), referer, cookies, None).await;
@@ -360,11 +380,28 @@ fn check() {
     });
 }
 
-fn apply_probe(gen: u64, r: Result<ProbeInfo, String>) {
+fn apply_probe(gen: u64, r: Result<ProbeInfo, String>, vh: bool) {
     if nst(|s| s.gen) != Some(gen) {
         return; // hasil kedaluwarsa: URL sudah berubah
     }
     let Some(win) = nwin() else { return };
+    // situs video yang menjawab halaman web (atau gagal): pakai tawaran unduh video, bukan galat
+    let r = match r {
+        Ok(info) if vh && info.html => Err(String::new()),
+        Err(_) if vh => Err(String::new()),
+        other => other,
+    };
+    if vh && matches!(&r, Err(e) if e.is_empty()) {
+        nst(|s| s.info = None);
+        hint("Tautan video terdeteksi.", false);
+        paint_meta();
+        update_ready();
+        return;
+    }
+    if vh {
+        // ternyata berkas biasa: sembunyikan tawaran video
+        win.set_video_offer(false);
+    }
     match r {
         Ok(info) => {
             let (manual_name, manual_cat) = nst(|s| (s.manual_name, s.manual_cat)).unwrap_or((false, false));
@@ -1405,7 +1442,7 @@ pub fn open_settings() {
             Ok(r) => {
                 w.set_ext_msg(
                     format!(
-                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.zip dari Explorer ke halaman itu. Selesai. Lokasi file: {}",
+                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.crx dari Explorer ke halaman itu. Bila browser menolak .crx, seret file .zip di folder yang sama. Lokasi file: {}",
                         r
                     )
                     .into(),
@@ -1418,7 +1455,7 @@ pub fn open_settings() {
         let Some(w) = swin() else { return };
         match crate::ext::open_folder(core()) {
             Ok(path) => {
-                w.set_ext_msg(format!("File ekstensi ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
+                w.set_ext_msg(format!("File ekstensi (.crx, cadangan .zip) ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
             }
             Err(e) => w.set_ext_msg(e.into()),
         }

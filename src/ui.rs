@@ -185,6 +185,24 @@ pub(crate) fn cat_icon(k: &str) -> &'static str {
     BASE_CATS.iter().find(|c| c.0 == k).map(|c| c.2).unwrap_or("file")
 }
 
+/// Label kolom "Type": ekstensi huruf besar (ZIP, MP4, EXE), "—" bila tidak ada.
+pub(crate) fn type_label(name: &str) -> String {
+    name.rsplit_once('.')
+        .map(|(_, e)| e.to_ascii_uppercase())
+        .filter(|e| !e.is_empty() && e.len() <= 6)
+        .unwrap_or_else(|| "—".to_string())
+}
+
+/// Ekstensi arsip (".zip", ".rar", ...) bila berkas berupa arsip; arsip dibuka dengan aplikasi default
+/// (mis. WinRAR) dan memakai ikon aplikasi itu.
+pub(crate) fn archive_ext(name: &str) -> Option<String> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase())?;
+    match ext.as_str() {
+        "zip" | "rar" | "7z" | "gz" | "tgz" | "tar" | "bz2" | "xz" => Some(format!(".{}", ext)),
+        _ => None,
+    }
+}
+
 /// Ikon dan warna sesuai jenis file (berdasarkan ekstensi), supaya tampilannya tidak seragam.
 pub(crate) fn file_type(name: &str) -> (&'static str, slint::Color) {
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
@@ -296,8 +314,6 @@ fn row_data(d: &Download, selected: bool) -> RowData {
     } else {
         0.0
     };
-    let run = d.status == "running";
-    let speed_txt: String = if run { fmt_speed(d.speed) } else { "—".to_string() };
     let (qi, qt) = match d.status.as_str() {
         "running" => ("pause", "Jeda"),
         "paused" => ("play", "Lanjutkan"),
@@ -318,7 +334,7 @@ fn row_data(d: &Download, selected: bool) -> RowData {
         size: fmt_size(d.size).into(),
         pct: pct as f32,
         pct_text: format!("{}%", (pct * 100.0).round() as u32).into(),
-        speed: speed_txt.into(),
+        ftype: type_label(&d.filename).into(),
         date: fmt_date(d.created_at).into(),
         status: d.status.clone().into(),
         status_text: status_text(&d.status).into(),
@@ -380,6 +396,7 @@ fn refresh(ui: &MainWindow) {
                     2 => a.size.cmp(&b.size),
                     3 => pct(a).partial_cmp(&pct(b)).unwrap_or(std::cmp::Ordering::Equal),
                     5 => a.created_at.cmp(&b.created_at),
+                    6 => type_label(&a.filename).cmp(&type_label(&b.filename)),
                     _ => status_text(&a.status).cmp(status_text(&b.status)),
                 };
                 if s.sort_asc { o } else { o.reverse() }
@@ -823,8 +840,11 @@ pub fn init(ui: &MainWindow, c: Arc<Core>) {
     ui.on_row_double_clicked(move |i| {
         let Some(id) = id_at(i) else { return };
         if core().get(&id).map(|d| d.status == "done").unwrap_or(false) {
-            // klik ganda pada unduhan selesai = buka folder tempat file berada (file ikut terpilih)
-            if let Err(e) = sys::open_folder(core(), &id) {
+            // klik ganda pada unduhan selesai: arsip (zip/rar/7z...) dibuka dengan aplikasi default (WinRAR dll.),
+            // jenis lain membuka folder tempat file berada (file ikut terpilih)
+            let is_arc = core().get(&id).map(|d| archive_ext(&d.filename).is_some()).unwrap_or(false);
+            let r = if is_arc { sys::open_file(core(), &id) } else { sys::open_folder(core(), &id) };
+            if let Err(e) = r {
                 if let Some(ui) = w.upgrade() {
                     show_alert(&ui, "Tidak bisa dibuka", &e);
                 }

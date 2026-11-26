@@ -14,7 +14,7 @@ export struct RowData {
     size: string,
     pct: float,
     pct-text: string,
-    speed: string,
+    ftype: string,
     date: string,
     status: string,
     status-text: string,
@@ -228,6 +228,7 @@ component RowView inherits Rectangle {
                 }
             }
         }
+        Text { width: 64px; text: d.ftype; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
         Text { width: 84px; text: d.size; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
         // progress
         HorizontalLayout {
@@ -250,7 +251,6 @@ component RowView inherits Rectangle {
             }
             Text { width: 36px; text: d.pct-text; color: Th.text; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
         }
-        Text { width: 92px; text: d.speed; color: d.status == "running" ? Th.text : Th.mute; font-size: 12.5px; vertical-alignment: center; }
         Text { width: 108px; text: d.date; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
         // status
         Rectangle {
@@ -552,9 +552,9 @@ export component MainWindow inherits Window {
                         padding-right: 8px;
                         spacing: 10px;
                         SortHead { horizontal-stretch: 1; text: "Nama File"; active: root.sort-key == 1; asc: root.sort-asc; clicked => { root.sort-clicked(1); } }
+                        SortHead { width: 64px; text: "Type"; active: root.sort-key == 6; asc: root.sort-asc; clicked => { root.sort-clicked(6); } }
                         SortHead { width: 84px; text: "Ukuran"; active: root.sort-key == 2; asc: root.sort-asc; clicked => { root.sort-clicked(2); } }
                         SortHead { width: 170px; text: "Progress"; active: root.sort-key == 3; asc: root.sort-asc; clicked => { root.sort-clicked(3); } }
-                        Text { width: 92px; text: "Kecepatan"; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; }
                         SortHead { width: 108px; text: "Tanggal"; active: root.sort-key == 5; asc: root.sort-asc; clicked => { root.sort-clicked(5); } }
                         SortHead { width: 92px; text: "Status"; active: root.sort-key == 4; asc: root.sort-asc; clicked => { root.sort-clicked(4); } }
                         Rectangle { width: 76px; }

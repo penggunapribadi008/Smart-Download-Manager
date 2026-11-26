@@ -141,6 +141,11 @@ async function handleDownload(item) {
   if (item.byExtensionId === chrome.runtime.id) return false; // unduhan balik buatan ekstensi ini
   const url = item.finalUrl || item.url;
   if (!/^https?:/i.test(url)) return false; // blob:, data:, file: tetap dikerjakan browser
+  // Unduhan lama yang dipulihkan/dilanjutkan browser saat dinyalakan (bukan klik pengguna): biarkan browser
+  // mengurusnya sendiri, jangan memunculkan dialog Unduhan baru tiba-tiba.
+  const started = Date.parse(item.startTime || '');
+  if (started && Date.now() - started > 30000) return false;
+  if (item.state && item.state !== 'in_progress') return false;
   if (bypass.has(url) || bypass.has(item.url)) return false;
   // URL yang sama baru saja diserahkan ke aplikasi: hentikan salinan dari browser tanpa dialog baru
   if (isHandled(url, item.url)) { await stopBrowserDownload(item.id); return true; }

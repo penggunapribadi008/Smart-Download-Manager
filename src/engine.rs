@@ -140,6 +140,8 @@ pub struct ProbeInfo {
     pub resumable: bool,
     pub category: String,
     pub https: bool,
+    /// Server menjawab dengan halaman web (text/html), bukan berkas.
+    pub html: bool,
 }
 
 pub struct Entry {
@@ -275,6 +277,29 @@ fn make_segments(size: u64, resumable: bool, conns: u32) -> Vec<Seg> {
 
 // ---------- probe ----------
 
+async fn probe_req(
+    client: &reqwest::Client,
+    url: &str,
+    referer: Option<&str>,
+    cookies: Option<&str>,
+    range: bool,
+) -> Result<reqwest::Response, String> {
+    let mut req = client.get(url).header("Accept-Encoding", "identity");
+    if range {
+        req = req.header("Range", "bytes=0-0");
+    }
+    if let Some(r) = referer {
+        req = req.header("Referer", r);
+    }
+    if let Some(c) = cookies {
+        req = req.header("Cookie", c);
+    }
+    tokio::time::timeout(Duration::from_secs(25), req.send())
+        .await
+        .map_err(|_| "Server tidak merespons".to_string())?
+        .map_err(|e| format!("Gagal terhubung: {}", e))
+}
+
 pub async fn probe(
     client: &reqwest::Client,
     url: &str,
@@ -285,20 +310,11 @@ pub async fn probe(
     if parsed.scheme() != "http" && parsed.scheme() != "https" {
         return Err("Hanya mendukung tautan http dan https".into());
     }
-    let mut req = client
-        .get(url)
-        .header("Range", "bytes=0-0")
-        .header("Accept-Encoding", "identity");
-    if let Some(r) = referer {
-        req = req.header("Referer", r);
+    let mut resp = probe_req(client, url, referer, cookies, true).await?;
+    if !(200..300).contains(&resp.status().as_u16()) {
+        // sebagian server menolak permintaan Range: coba sekali lagi tanpa Range
+        resp = probe_req(client, url, referer, cookies, false).await?;
     }
-    if let Some(c) = cookies {
-        req = req.header("Cookie", c);
-    }
-    let resp = tokio::time::timeout(Duration::from_secs(25), req.send())
-        .await
-        .map_err(|_| "Server tidak merespons".to_string())?
-        .map_err(|e| format!("Gagal terhubung: {}", e))?;
     let st = resp.status().as_u16();
     if !(200..300).contains(&st) {
         return Err(format!("Server menjawab HTTP {}", st));
@@ -327,12 +343,16 @@ pub async fn probe(
         filename = "unduhan".into();
     }
     let category = category_of(&filename).to_string();
+    let html = hdr("content-type")
+        .map(|c| c.to_ascii_lowercase().contains("text/html"))
+        .unwrap_or(false);
     Ok(ProbeInfo {
         filename,
         size,
         resumable,
         category,
         https: parsed.scheme() == "https",
+        html,
     })
 }
 
