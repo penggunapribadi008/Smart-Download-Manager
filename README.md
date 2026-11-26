@@ -18,9 +18,10 @@ Lokal (opsional, butuh Rust stable): `cargo check` atau `cargo run`.
 
 ## Memasang ekstensi browser (Chrome / Edge / Brave)
 
-Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi dan membuka halaman ekstensi browser.
-Di sana nyalakan **Mode pengembang**, klik **Muat yang belum dikemas**, lalu tempel folder yang sudah disalin ke clipboard.
-Tombol **Buka folder ekstensi** membuka folder yang perlu dipilih. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
+Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi mengemas ekstensi menjadi **satu file**
+(`SmartDownloadManager-Extension.zip`), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
+Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **seret file .zip itu ke halaman tersebut**. Selesai.
+Tombol **Tampilkan file .zip** menampilkan file yang sama kapan saja. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
 
 Pemasangan 1 klik hanya bisa lewat toko ekstensi (Chrome Web Store / Edge Add-ons). Lihat `extension-store/PUBLIKASI.md`.
 Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src/ext.rs`; tombolnya otomatis membuka halaman toko.
@@ -33,7 +34,7 @@ Setelah itu unduhan dari browser otomatis muncul di dialog **Unduhan baru**. Kli
 Saat mouse berada di atas video di browser, muncul tombol **Unduh** (seperti IDM). Pilih **Unduh video** (MP4) atau **Unduh audio** (MP3);
 aplikasi membuka dialog untuk memilih kualitas dan folder. Menempel tautan YouTube dll. di dialog Unduhan baru juga menawarkan mode ini.
 Prosesnya memakai yt-dlp, ffmpeg, dan deno yang diunduh otomatis sekali saja ke `%LOCALAPPDATA%\Smart Download Manager\tools\bin`
-(yt-dlp diperiksa pembaruannya tiap 3 hari). Tombol di video bisa dimatikan dari popup ekstensi.
+(yt-dlp diperiksa pembaruannya tiap hari; pesan galat lengkap tersimpan di `%LOCALAPPDATA%\\Smart Download Manager\\yt-dlp-log.txt`). Tombol di video bisa dimatikan dari popup ekstensi.
 
 ## Struktur
 

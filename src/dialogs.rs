@@ -1403,10 +1403,9 @@ pub fn open_settings() {
         match crate::ext::install(core(), &b) {
             Ok(r) if r == "store" => w.set_ext_msg("Halaman ekstensi dibuka di browser. Klik Tambahkan, selesai.".into()),
             Ok(r) => {
-                copy_text(&r);
                 w.set_ext_msg(
                     format!(
-                        "Halaman ekstensi browser dibuka. Di sana: 1) nyalakan Mode pengembang, 2) klik Muat yang belum dikemas, 3) pilih folder ekstensi (tombol Buka folder ekstensi, atau tempel dengan Ctrl+V): {}",
+                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.zip dari Explorer ke halaman itu. Selesai. Lokasi file: {}",
                         r
                     )
                     .into(),
@@ -1418,9 +1417,8 @@ pub fn open_settings() {
     win.on_open_ext_folder(|| {
         let Some(w) = swin() else { return };
         match crate::ext::open_folder(core()) {
-            Ok(dir) => {
-                copy_text(&dir);
-                w.set_ext_msg(format!("Folder ekstensi dibuka di Explorer (path juga sudah disalin): {}", dir).into());
+            Ok(path) => {
+                w.set_ext_msg(format!("File ekstensi ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
             }
             Err(e) => w.set_ext_msg(e.into()),
         }

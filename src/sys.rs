@@ -37,6 +37,35 @@ pub fn open_path(path: &PathBuf, reveal: bool) {
     }
 }
 
+/// Buka berkas dengan aplikasi bawaan Windows untuk jenisnya (mis. .rar/.zip -> WinRAR bila itu
+/// aplikasi default). Memakai ShellExecute "open", sama seperti klik ganda di Explorer, bukan
+/// `explorer.exe <berkas>` yang untuk arsip (zip dll.) justru menjelajah isinya sebagai folder.
+pub fn open_default(path: &PathBuf) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: isize, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+        }
+        let op: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let file: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let dir: Vec<u16> = path
+            .parent()
+            .map(|p| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect())
+            .unwrap_or_else(|| vec![0u16]);
+        // hasil <= 32 berarti gagal (mis. belum ada aplikasi untuk jenis ini): tampilkan di Explorer saja
+        let r = unsafe { ShellExecuteW(0, op.as_ptr(), file.as_ptr(), std::ptr::null(), dir.as_ptr(), 1) };
+        if r <= 32 {
+            open_path(path, true);
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        open_path(path, false);
+    }
+}
+
 pub fn open_file(core: &Core, id: &str) -> Result<(), String> {
     let d = core.get(id).ok_or("Unduhan tidak ditemukan.")?;
     let p = PathBuf::from(&d.dir).join(&d.filename);
@@ -47,7 +76,7 @@ pub fn open_file(core: &Core, id: &str) -> Result<(), String> {
             "Folder tujuan sudah dipindahkan atau dihapus.".to_string()
         });
     }
-    open_path(&p, false);
+    open_default(&p);
     Ok(())
 }
 

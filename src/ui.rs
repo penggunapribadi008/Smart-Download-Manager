@@ -4,7 +4,7 @@
 use crate::engine::{self, Core, Download, NewReq};
 use crate::host::{self, Host};
 use crate::sys;
-use slint::{ComponentHandle, ModelRc, Weak, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Weak, VecModel};
 use std::cell::RefCell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashSet;
@@ -328,6 +328,23 @@ fn row_data(d: &Download, selected: bool) -> RowData {
     }
 }
 
+/// Perbarui isi model di tempat (bukan `set_vec`). `set_vec` mengirim "reset" sehingga semua baris
+/// dibuat ulang; akibatnya klik ganda tidak pernah terbaca karena baris yang diklik sudah diganti
+/// sebelum klik kedua masuk.
+fn sync_model<T: Clone + 'static>(m: &VecModel<T>, new: Vec<T>) {
+    let n = new.len();
+    for (i, r) in new.into_iter().enumerate() {
+        if i < m.row_count() {
+            m.set_row_data(i, r);
+        } else {
+            m.push(r);
+        }
+    }
+    while m.row_count() > n {
+        m.remove(m.row_count() - 1);
+    }
+}
+
 /// Hitung ulang semua yang tampil dari state saat ini.
 fn refresh(ui: &MainWindow) {
     ST.with(|st| {
@@ -445,9 +462,9 @@ fn refresh(ui: &MainWindow) {
         ui.set_date_filter(s.date_filter);
         ui.set_date_filter_text(date_filter_label(s.date_filter).into());
 
-        s.rows.set_vec(rows);
-        s.nav_lib.set_vec(nav_lib);
-        s.nav_kind.set_vec(nav_kind);
+        sync_model(&*s.rows, rows);
+        sync_model(&*s.nav_lib, nav_lib);
+        sync_model(&*s.nav_kind, nav_kind);
         s.view_ids = view_ids;
     });
 }
@@ -806,7 +823,8 @@ pub fn init(ui: &MainWindow, c: Arc<Core>) {
     ui.on_row_double_clicked(move |i| {
         let Some(id) = id_at(i) else { return };
         if core().get(&id).map(|d| d.status == "done").unwrap_or(false) {
-            if let Err(e) = sys::open_file(core(), &id) {
+            // klik ganda pada unduhan selesai = buka folder tempat file berada (file ikut terpilih)
+            if let Err(e) = sys::open_folder(core(), &id) {
                 if let Some(ui) = w.upgrade() {
                     show_alert(&ui, "Tidak bisa dibuka", &e);
                 }

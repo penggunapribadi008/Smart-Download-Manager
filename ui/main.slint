@@ -35,18 +35,18 @@ component RoundBtn inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> enabled: true;
     callback clicked();
-    width: 42px;
-    height: 42px;
-    border-radius: 21px;
+    width: 30px;
+    height: 30px;
+    border-radius: 4px;
     opacity: enabled ? 1.0 : 0.4;
     background: primary ? Th.acc : (ta.has-hover && enabled ? Th.hover : Th.side);
     Ico {
-        width: 18px;
-        height: 18px;
+        width: 16px;
+        height: 16px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         name: root.icon;
-        tint: root.primary ? #ffffff : Th.text;
+        tint: root.primary ? Th.on-acc : Th.text;
     }
     ta := TouchArea {
         enabled: root.enabled;
@@ -57,23 +57,23 @@ component RoundBtn inherits Rectangle {
 component NavItem inherits Rectangle {
     in property <NavData> d;
     callback clicked();
-    height: 42px;
-    border-radius: 10px;
-    background: d.on ? Th.acc : (ta.has-hover ? Th.hover : transparent);
+    height: 34px;
+    border-radius: 4px;
+    background: d.on ? Th.sel : (ta.has-hover ? Th.hover : transparent);
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 10px;
         spacing: 13px;
         alignment: stretch;
         CIco {
-            size: 19px;
+            size: 18px;
             name: d.icon;
-            tint: d.on ? #ffffff : Th.mute;
+            tint: d.on ? Th.text : Th.mute;
         }
         Text {
             text: d.label;
-            color: d.on ? #ffffff : Th.text;
-            font-size: 13.5px;
+            color: Th.text;
+            font-size: 13px;
             font-weight: d.on ? 600 : 400;
             vertical-alignment: center;
             horizontal-stretch: 1;
@@ -81,13 +81,13 @@ component NavItem inherits Rectangle {
         Rectangle {
             width: max(24px, cnt.preferred-width + 12px);
             Rectangle {
-                height: 24px;
+                height: 20px;
                 y: (parent.height - self.height) / 2;
-                border-radius: 12px;
-                background: d.on ? #00000047 : Th.side;
+                border-radius: 3px;
+                background: d.on ? Th.line : Th.side;
                 cnt := Text {
                     text: d.count;
-                    color: d.on ? #ffffff : Th.mute;
+                    color: d.on ? Th.text : Th.mute;
                     font-size: 11px;
                     font-weight: 600;
                     horizontal-alignment: center;
@@ -105,8 +105,8 @@ component MenuItem inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> danger: false;
     callback clicked();
-    height: 36px;
-    border-radius: 8px;
+    height: 30px;
+    border-radius: 3px;
     opacity: enabled ? 1.0 : 0.35;
     background: ta.has-hover && enabled ? Th.hover : transparent;
     HorizontalLayout {
@@ -134,8 +134,8 @@ component FilterItem inherits Rectangle {
     in property <string> label;
     in property <bool> on: false;
     callback clicked();
-    height: 36px;
-    border-radius: 8px;
+    height: 30px;
+    border-radius: 3px;
     background: on ? Th.sel : (ta.has-hover ? Th.hover : transparent);
     HorizontalLayout {
         padding-left: 10px;
@@ -152,7 +152,7 @@ component SortHead inherits Rectangle {
     in property <bool> active: false;
     in property <bool> asc: true;
     callback clicked();
-    border-radius: 6px;
+    border-radius: 3px;
     background: ta.has-hover ? Th.hover : transparent;
     HorizontalLayout {
         padding-left: 0px;
@@ -175,7 +175,7 @@ component RowView inherits Rectangle {
     callback menu(string);
     height: 60px;
     background: d.selected ? Th.sel : (rta.has-hover ? Th.hover : transparent);
-    border-radius: 8px;
+    border-radius: 4px;
 
     rta := TouchArea {
         pointer-event(e) => {
@@ -236,14 +236,14 @@ component RowView inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
                 Rectangle {
-                    height: 6px;
+                    height: 5px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 3px;
+                    border-radius: 2px;
                     background: Th.line;
                     Rectangle {
                         x: 0px;
                         width: parent.width * clamp(d.pct, 0.0, 1.0);
-                        border-radius: 3px;
+                        border-radius: 2px;
                         background: d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "done" ? Th.ok : Th.acc));
                     }
                 }
@@ -256,19 +256,19 @@ component RowView inherits Rectangle {
         Rectangle {
             width: 92px;
             Rectangle {
-                height: 24px;
-                width: min(parent.width, st.preferred-width + 20px);
+                height: 20px;
+                width: min(parent.width, st.preferred-width + 16px);
                 x: 0px;
                 y: (parent.height - self.height) / 2;
-                border-radius: 12px;
-                background: d.status == "done" ? #12a15022 : (d.status == "error" ? #d92d2022 : (d.status == "paused" ? #d9770622 : (d.status == "running" ? #246bfd22 : Th.side)));
+                border-radius: 3px;
+                background: d.status == "done" ? #12a15022 : (d.status == "error" ? #d92d2022 : (d.status == "paused" ? #d9770622 : (d.status == "running" ? Th.line : Th.side)));
                 st := Text {
                     text: d.status-text;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     font-size: 11.5px;
                     font-weight: 600;
-                    color: d.status == "done" ? Th.ok : (d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "running" ? Th.acc : Th.mute)));
+                    color: d.status == "done" ? Th.ok : (d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "running" ? Th.text : Th.mute)));
                 }
             }
         }
@@ -283,7 +283,7 @@ component RowView inherits Rectangle {
                     width: 32px;
                     height: 32px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 16px;
+                    border-radius: 4px;
                     background: qta.has-hover ? Th.hover : transparent;
                     visible: d.quick-icon != "";
                     Ico { width: 17px; height: 17px; x: 7.5px; y: 7.5px; name: d.quick-icon; tint: Th.text; }
@@ -296,7 +296,7 @@ component RowView inherits Rectangle {
                     width: 32px;
                     height: 32px;
                     y: (parent.height - self.height) / 2;
-                    border-radius: 16px;
+                    border-radius: 4px;
                     background: mta.has-hover ? Th.hover : transparent;
                     Ico { width: 17px; height: 17px; x: 7.5px; y: 7.5px; name: "kebab"; tint: Th.text; }
                     mta := TouchArea { clicked => { pop.show(); } }
@@ -304,10 +304,10 @@ component RowView inherits Rectangle {
                     x: -150px;
                     y: 30px;
                     width: 190px;
-                    height: 302px;
+                    height: 252px;
                     Rectangle {
                         background: Th.card;
-                        border-radius: 10px;
+                        border-radius: 4px;
                         border-width: 1px;
                         border-color: Th.line;
                         VerticalLayout {
@@ -422,9 +422,9 @@ export component MainWindow inherits Window {
                         for n[i] in root.nav-kind : NavItem { d: n; clicked => { root.nav-kind-clicked(i); } }
                         Rectangle { vertical-stretch: 1; }
                         Rectangle {
-                            height: 66px;
+                            height: 62px;
                             background: Th.card;
-                            border-radius: 12px;
+                            border-radius: 6px;
                             border-width: 1px;
                             border-color: Th.line;
                             HorizontalLayout {
@@ -454,16 +454,16 @@ export component MainWindow inherits Window {
                         RoundBtn { icon: "settings"; clicked => { root.open-settings(); } }
                         Rectangle {
                             width: 340px;
-                            height: 42px;
-                            border-radius: 21px;
+                            height: 30px;
+                            border-radius: 4px;
                             background: search.has-focus ? Th.bg : Th.side;
                             border-width: 1px;
                             border-color: search.has-focus ? Th.acc : transparent;
                             HorizontalLayout {
-                                padding-left: 16px;
-                                padding-right: 12px;
-                                spacing: 10px;
-                                CIco { size: 17px; name: "search"; tint: Th.mute; }
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+                                CIco { size: 16px; name: "search"; tint: Th.mute; }
                                 search := TextInput {
                                     color: Th.text;
                                     font-size: 13px;
@@ -473,7 +473,7 @@ export component MainWindow inherits Window {
                                 }
                             }
                             if search.text == "" && !search.has-focus : Text {
-                                x: 43px;
+                                x: 35px;
                                 text: "Cari nama file atau URL... (Ctrl+K)";
                                 color: Th.mute;
                                 font-size: 13px;
@@ -489,9 +489,9 @@ export component MainWindow inherits Window {
                         Rectangle {
                             width: ct.preferred-width + 24px;
                             Rectangle {
-                                height: 26px;
+                                height: 24px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 13px;
+                                border-radius: 3px;
                                 border-width: 1px;
                                 border-color: Th.line;
                                 ct := Text { text: root.count-text; color: Th.mute; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
@@ -501,9 +501,9 @@ export component MainWindow inherits Window {
                         Rectangle {
                             width: dft.preferred-width + 62px;
                             Rectangle {
-                                height: 30px;
+                                height: 26px;
                                 y: (parent.height - self.height) / 2;
-                                border-radius: 15px;
+                                border-radius: 4px;
                                 border-width: 1px;
                                 border-color: root.date-filter != 0 ? Th.acc : Th.line;
                                 background: root.date-filter != 0 ? Th.sel : (dfa.has-hover ? Th.hover : transparent);
@@ -519,12 +519,12 @@ export component MainWindow inherits Window {
                             }
                             dfp := PopupWindow {
                                 x: 0px;
-                                y: 36px;
+                                y: 32px;
                                 width: 200px;
-                                height: 192px;
+                                height: 162px;
                                 Rectangle {
                                     background: Th.card;
-                                    border-radius: 10px;
+                                    border-radius: 4px;
                                     border-width: 1px;
                                     border-color: Th.line;
                                     VerticalLayout {

@@ -17,6 +17,8 @@ const FFMPEG_URLS: [&str; 2] = [
     "https://github.com/yt-dlp/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
     "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
 ];
+/// Alasan deno gagal dipasang (kosong bila baik-baik saja); ditampilkan bila YouTube menolak.
+static DENO_ERR: Mutex<String> = Mutex::new(String::new());
 const DENO_URL: &str = "https://github.com/denoland/deno/releases/latest/download/deno-x86_64-pc-windows-msvc.zip";
 
 #[derive(Serialize, Clone)]
@@ -53,6 +55,8 @@ fn say(core: &Core, text: &str) {
 /// Perintah anak proses tanpa jendela konsol.
 fn base_cmd(path: &Path) -> Command {
     let mut c = std::process::Command::new(path);
+    c.env("PYTHONUTF8", "1");
+    c.env("PYTHONIOENCODING", "utf-8");
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -70,6 +74,37 @@ fn tool_env(bin: &Path) -> std::ffi::OsString {
         paths.extend(std::env::split_paths(&old));
     }
     std::env::join_paths(paths).unwrap_or_default()
+}
+
+/// Situs yang yt-dlp tangani sendiri dengan baik tanpa cookie browser (YouTube). Mengirim cookie sesi
+/// browser lewat header ke YouTube justru sering membuat YouTube menolak ("not available on this app",
+/// "Requested format is not available"), jadi cookie hanya dipakai sebagai percobaan kedua.
+fn is_plain_site(url: &str) -> bool {
+    let host = reqwest::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+        .unwrap_or_default();
+    host.ends_with("youtube.com") || host.ends_with("youtu.be") || host.ends_with("youtube-nocookie.com")
+}
+
+/// Tautan yang baru berhasil dibaca setelah cookie browser disertakan (video umur/anggota/pribadi).
+fn needs_cookies() -> &'static Mutex<std::collections::HashSet<String>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
+}
+
+/// Simpan pesan lengkap kegagalan terakhir ke `yt-dlp-log.txt` di folder data aplikasi (untuk diagnosa).
+fn log_failure(core: &Core, what: &str, url: &str, stderr: &str) {
+    let deno = bin_dir(core).join(exe("deno")).exists();
+    let text = format!(
+        "[{}] {}\nURL: {}\ndeno terpasang: {}\n\n{}\n",
+        engine::now(),
+        what,
+        url,
+        deno,
+        stderr
+    );
+    let _ = std::fs::write(core.data_dir.join("yt-dlp-log.txt"), text);
 }
 
 fn net_args(cmd: &mut Command, referer: &Option<String>, cookies: &Option<String>) {
@@ -192,13 +227,20 @@ pub async fn ensure_tools(core: &Arc<Core>) -> Result<(PathBuf, PathBuf), String
     if !bin.join(exe("deno")).exists() {
         say(core, "Menyiapkan deno (sekali saja)…");
         // deno dibutuhkan yt-dlp untuk YouTube; jika gagal, situs lain tetap bisa dipakai
-        let _ = install_zip(core, &[DENO_URL], "deno", &bin, &[&exe("deno")]).await;
+        match install_zip(core, &[DENO_URL], "deno", &bin, &[&exe("deno")]).await {
+            Ok(()) => {
+                *DENO_ERR.lock().unwrap() = String::new();
+            }
+            Err(e) => {
+                *DENO_ERR.lock().unwrap() = e;
+            }
+        }
     }
     say(core, "");
     Ok((yt, bin))
 }
 
-/// yt-dlp cepat usang karena situs berubah: perbarui paling sering tiap 3 hari.
+/// yt-dlp cepat usang karena situs berubah (YouTube hampir tiap minggu): perbarui paling sering tiap hari.
 async fn maybe_update(core: &Arc<Core>, yt: &Path, bin: &Path) {
     let marker = bin.join("last_update.txt");
     let now = engine::now();
@@ -206,7 +248,7 @@ async fn maybe_update(core: &Arc<Core>, yt: &Path, bin: &Path) {
         .ok()
         .and_then(|s| s.trim().parse().ok())
         .unwrap_or(0);
-    if now.saturating_sub(last) < 3 * 24 * 3600 {
+    if now.saturating_sub(last) < 24 * 3600 {
         return;
     }
     let _ = std::fs::write(&marker, now.to_string());
@@ -216,41 +258,85 @@ async fn maybe_update(core: &Arc<Core>, yt: &Path, bin: &Path) {
     let _ = tokio::time::timeout(Duration::from_secs(60), cmd.status()).await;
 }
 
-fn friendly(stderr: &str) -> String {
-    let line = stderr
-        .lines()
-        .rev()
-        .find(|l| l.contains("ERROR"))
-        .unwrap_or_else(|| stderr.lines().last().unwrap_or(""))
-        .trim()
-        .to_string();
-    let l = line.to_lowercase();
-    if l.contains("unsupported url") {
-        "Situs atau tautan ini belum didukung.".to_string()
-    } else if l.contains("sign in") || l.contains("login") || l.contains("confirm you") {
-        "Video ini meminta login atau verifikasi, jadi tidak bisa diunduh.".to_string()
-    } else if l.contains("private video") || l.contains("not available") || l.contains("unavailable") {
-        "Video tidak tersedia atau bersifat pribadi.".to_string()
-    } else if l.contains("ffmpeg") || l.contains("ffprobe") {
-        "ffmpeg bermasalah. Hapus folder tools di data aplikasi agar dipasang ulang.".to_string()
-    } else if line.is_empty() {
-        "yt-dlp gagal tanpa pesan.".to_string()
+fn short(s: &str, n: usize) -> String {
+    let t: String = s.chars().take(n).collect();
+    if s.chars().count() > n {
+        format!("{}…", t)
     } else {
-        line.trim_start_matches("ERROR:").trim().to_string()
+        t
     }
 }
 
-/// Baca info video (judul, thumbnail, kualitas yang tersedia).
-pub async fn probe(
+/// Ubah keluaran galat yt-dlp jadi pesan yang mudah dipahami. Detail asli dari yt-dlp selalu ikut
+/// ditampilkan di akhir supaya penyebab sebenarnya terlihat (jangan menebak-nebak).
+fn friendly(stderr: &str, deno_ok: bool) -> String {
+    let raw = stderr
+        .lines()
+        .rev()
+        .find(|l| l.contains("ERROR"))
+        .or_else(|| stderr.lines().rev().find(|l| !l.trim().is_empty()))
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let detail = raw.trim_start_matches("ERROR:").trim().to_string();
+    let l = detail.to_lowercase();
+    let all = stderr.to_lowercase();
+    let js_problem = all.contains("javascript runtime")
+        || all.contains("js runtime")
+        || all.contains("challenge solving failed")
+        || all.contains("n challenge")
+        || all.contains("signature solving failed")
+        || all.contains("only images are available");
+    let msg: String = if l.contains("unsupported url") {
+        "Situs atau tautan ini belum didukung.".to_string()
+    } else if l.contains("sign in") || l.contains("login") || l.contains("confirm you") || l.contains("age-restricted") {
+        "Video ini meminta login atau verifikasi, jadi tidak bisa diunduh.".to_string()
+    } else if js_problem || l.contains("requested format is not available") {
+        if !deno_ok {
+            let why = DENO_ERR.lock().unwrap().clone();
+            if why.is_empty() {
+                "YouTube butuh deno (alat bantu) tetapi deno belum terpasang. Coba lagi; aplikasi akan memasangnya ulang.".to_string()
+            } else {
+                format!("YouTube butuh deno tetapi deno gagal dipasang ({}).", short(&why, 90))
+            }
+        } else {
+            "YouTube tidak memberi format yang bisa diunduh. Coba lagi beberapa saat (yt-dlp diperbarui otomatis).".to_string()
+        }
+    } else if l.contains("private video") {
+        "Video bersifat pribadi.".to_string()
+    } else if l.contains("video unavailable")
+        || l.contains("this video is not available")
+        || l.contains("been removed")
+        || l.contains("not available in your country")
+        || l.contains("blocked it")
+    {
+        "Video tidak tersedia (dihapus, dibatasi wilayah, atau pribadi).".to_string()
+    } else if l.contains("ffmpeg") || l.contains("ffprobe") {
+        "ffmpeg bermasalah. Hapus folder tools di data aplikasi agar dipasang ulang.".to_string()
+    } else if detail.is_empty() {
+        "yt-dlp gagal tanpa pesan.".to_string()
+    } else {
+        detail.clone()
+    };
+    if !detail.is_empty() && msg != detail {
+        format!("{} (yt-dlp: {})", msg, short(&detail, 150))
+    } else {
+        msg
+    }
+}
+
+/// Satu kali pembacaan info video dengan yt-dlp.
+async fn probe_once(
     core: &Arc<Core>,
+    yt: &Path,
+    bin: &Path,
     url: &str,
     referer: Option<String>,
     cookies: Option<String>,
 ) -> Result<MediaInfo, String> {
-    let (yt, bin) = ensure_tools(core).await?;
-    let mut cmd = base_cmd(&yt);
-    cmd.args(["-J", "--no-playlist", "--no-warnings", "--no-colors"]);
-    cmd.env("PATH", tool_env(&bin));
+    let mut cmd = base_cmd(yt);
+    cmd.args(["-J", "--no-playlist", "--no-colors"]);
+    cmd.env("PATH", tool_env(bin));
     net_args(&mut cmd, &referer, &cookies);
     cmd.arg(url);
     cmd.stdin(Stdio::null());
@@ -259,7 +345,9 @@ pub async fn probe(
         .map_err(|_| "Waktu habis saat membaca info video.".to_string())?
         .map_err(|e| format!("yt-dlp tidak bisa dijalankan: {}", e))?;
     if !out.status.success() {
-        return Err(friendly(&String::from_utf8_lossy(&out.stderr)));
+        let err = String::from_utf8_lossy(&out.stderr).to_string();
+        log_failure(core, "probe", url, &err);
+        return Err(friendly(&err, bin.join(exe("deno")).exists()));
     }
     let v: serde_json::Value =
         serde_json::from_slice(&out.stdout).map_err(|e| format!("Info video tidak terbaca: {}", e))?;
@@ -302,6 +390,34 @@ pub async fn probe(
         heights,
         live: v.get("is_live").and_then(|b| b.as_bool()).unwrap_or(false),
     })
+}
+
+/// Baca info video (judul, thumbnail, kualitas yang tersedia).
+/// YouTube dibaca dulu TANPA cookie/referer browser; bila gagal dan ada cookie, dicoba sekali lagi
+/// dengan cookie (untuk video yang butuh login). Situs lain langsung memakai cookie/referer.
+pub async fn probe(
+    core: &Arc<Core>,
+    url: &str,
+    referer: Option<String>,
+    cookies: Option<String>,
+) -> Result<MediaInfo, String> {
+    let (yt, bin) = ensure_tools(core).await?;
+    if !is_plain_site(url) {
+        return probe_once(core, &yt, &bin, url, referer, cookies).await;
+    }
+    match probe_once(core, &yt, &bin, url, None, None).await {
+        Ok(i) => Ok(i),
+        Err(first) => {
+            let has_cookies = cookies.as_deref().map(|c| !c.is_empty()).unwrap_or(false);
+            if has_cookies {
+                if let Ok(i) = probe_once(core, &yt, &bin, url, referer, cookies).await {
+                    needs_cookies().lock().unwrap().insert(url.to_string());
+                    return Ok(i);
+                }
+            }
+            Err(first)
+        }
+    }
 }
 
 type InfoCell = Arc<tokio::sync::OnceCell<Result<MediaInfo, String>>>;
@@ -411,7 +527,7 @@ pub async fn run(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
     }
 
     let mut cmd = base_cmd(&yt);
-    cmd.args(["--no-playlist", "--newline", "--no-colors", "--no-warnings", "-c", "--retries", "10"]);
+    cmd.args(["--no-playlist", "--newline", "--no-colors", "-c", "--retries", "10"]);
     cmd.arg("--ffmpeg-location").arg(&bin);
     cmd.args([
         "--progress-template",
@@ -437,7 +553,10 @@ pub async fn run(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
             cmd.arg("--limit-rate").arg(format!("{}K", s.speed_kbps));
         }
     }
-    net_args(&mut cmd, &dl.referer, &dl.cookies);
+    // YouTube: tanpa cookie browser kecuali pembacaan info tadi memang baru berhasil dengan cookie
+    if !is_plain_site(&dl.url) || needs_cookies().lock().unwrap().contains(&dl.url) {
+        net_args(&mut cmd, &dl.referer, &dl.cookies);
+    }
     cmd.arg(&dl.url);
     cmd.env("PATH", tool_env(&bin));
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -530,7 +649,9 @@ pub async fn run(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
         return;
     }
     if !status.success() {
-        let msg = friendly(&errbuf.lock().unwrap());
+        let raw = errbuf.lock().unwrap().clone();
+        log_failure(&core, "unduh", &dl.url, &raw);
+        let msg = friendly(&raw, bin.join(exe("deno")).exists());
         engine::mark_error(&core, &id, &ctrl, msg);
         return;
     }

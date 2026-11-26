@@ -1,4 +1,4 @@
-import { LineEdit, ListView, ComboBox, SpinBox, Switch } from "std-widgets.slint";
+import { ListView } from "std-widgets.slint";
 import { Th, Ico, CIco, ConfirmOverlay } from "common.slint";
 
 export struct CatData {
@@ -14,15 +14,15 @@ component DBtn inherits Rectangle {
     in property <bool> primary: false;
     in property <bool> enabled: true;
     callback clicked();
-    height: 34px;
-    border-radius: 8px;
+    height: 30px;
+    border-radius: 4px;
     opacity: enabled ? 1.0 : 0.45;
     background: primary ? Th.acc : (ta.has-hover && enabled ? Th.hover : Th.side);
     border-width: primary ? 0px : 1px;
     border-color: Th.line;
     Text {
         text: root.text;
-        color: root.primary ? #ffffff : Th.text;
+        color: root.primary ? Th.on-acc : Th.text;
         font-size: 13px;
         font-weight: root.primary ? 600 : 400;
         horizontal-alignment: center;
@@ -42,9 +42,9 @@ component FieldLabel inherits Text {
 component IconBtn inherits Rectangle {
     in property <string> icon;
     callback clicked();
-    width: 38px;
-    height: 36px;
-    border-radius: 8px;
+    width: 32px;
+    height: 30px;
+    border-radius: 4px;
     background: ta.has-hover ? Th.hover : Th.side;
     border-width: 1px;
     border-color: Th.line;
@@ -59,7 +59,175 @@ component IconBtn inherits Rectangle {
     ta := TouchArea { clicked => { root.clicked(); } }
 }
 
-// ===================== Komponen gaya neon =====================
+// ===================== Kontrol sendiri (tanpa aksen biru bawaan Fluent) =====================
+component VCenter inherits Rectangle {
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component DSwitch inherits Rectangle {
+    in-out property <bool> checked;
+    width: 42px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 20px;
+            border-radius: 4px;
+            background: root.checked ? Th.acc : Th.fld;
+            border-width: 1px;
+            border-color: root.checked ? Th.acc : Th.fln;
+            Rectangle {
+                width: 12px;
+                height: 12px;
+                y: (parent.height - self.height) / 2;
+                x: root.checked ? parent.width - self.width - 4px : 4px;
+                border-radius: 2px;
+                background: root.checked ? Th.on-acc : Th.mute;
+            }
+            TouchArea {
+                mouse-cursor: MouseCursor.pointer;
+                clicked => { root.checked = !root.checked; }
+            }
+        }
+    }
+}
+
+component DSeg inherits Rectangle {
+    in property <[string]> items;
+    in-out property <int> index;
+    callback picked();
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 30px;
+            border-radius: 4px;
+            background: Th.fld;
+            border-width: 1px;
+            border-color: Th.fln;
+            clip: true;
+            HorizontalLayout {
+                for it[i] in root.items : Rectangle {
+                    background: i == root.index ? Th.acc : (sa.has-hover ? Th.hover : transparent);
+                    Text {
+                        text: it;
+                        color: i == root.index ? Th.on-acc : Th.text;
+                        font-size: 12.5px;
+                        font-weight: i == root.index ? 600 : 400;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    sa := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            root.index = i;
+                            root.picked();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DStep inherits Rectangle {
+    in property <[string]> items;
+    in-out property <int> index;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 30px;
+            border-radius: 4px;
+            background: Th.fld;
+            border-width: 1px;
+            border-color: Th.fln;
+            HorizontalLayout {
+                Rectangle {
+                    width: 30px;
+                    background: pa.has-hover ? Th.hover : transparent;
+                    Text { text: "‹"; color: Th.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                    pa := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            if (root.index > 0) {
+                                root.index = root.index - 1;
+                            }
+                        }
+                    }
+                }
+                Text {
+                    text: root.items[root.index];
+                    color: Th.text;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 30px;
+                    background: na.has-hover ? Th.hover : transparent;
+                    Text { text: "›"; color: Th.text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                    na := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => {
+                            if (root.index < root.items.length - 1) {
+                                root.index = root.index + 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component DNum inherits Rectangle {
+    in-out property <int> value: 1;
+    in property <int> minimum: 1;
+    in property <int> maximum: 99;
+    width: 112px;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            height: 30px;
+            border-radius: 4px;
+            background: Th.fld;
+            border-width: 1px;
+            border-color: Th.fln;
+            HorizontalLayout {
+                Rectangle {
+                    width: 32px;
+                    background: ma.has-hover ? Th.hover : transparent;
+                    Text { text: "-"; color: Th.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                    ma := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.value = max(root.minimum, root.value - 1); }
+                    }
+                }
+                Text {
+                    text: root.value;
+                    color: Th.text;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                Rectangle {
+                    width: 32px;
+                    background: pa.has-hover ? Th.hover : transparent;
+                    Text { text: "+"; color: Th.text; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                    pa := TouchArea {
+                        mouse-cursor: MouseCursor.pointer;
+                        clicked => { root.value = min(root.maximum, root.value + 1); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ===================== Komponen dialog =====================
 component NBtn inherits Rectangle {
     in property <string> text;
     in property <string> icon;
@@ -67,26 +235,26 @@ component NBtn inherits Rectangle {
     in property <bool> accent: false;
     in property <bool> enabled: true;
     callback clicked();
-    height: 38px;
-    border-radius: 10px;
-    opacity: enabled ? 1.0 : 0.45;
-    background: primary ? (ta.has-hover && enabled ? #3d86ff : Th.neon) : (ta.has-hover && enabled ? Th.hover : Th.fld);
+    height: 30px;
+    border-radius: 4px;
+    opacity: enabled ? (primary && ta.has-hover ? 0.88 : 1.0) : 0.45;
+    background: primary ? Th.acc : (ta.has-hover && enabled ? Th.hover : Th.fld);
     border-width: primary ? 0px : 1px;
     border-color: accent ? Th.neon : Th.fln;
     HorizontalLayout {
         alignment: center;
-        spacing: 8px;
-        padding-left: 12px;
-        padding-right: 12px;
+        spacing: 7px;
+        padding-left: 10px;
+        padding-right: 10px;
         if root.icon != "" : CIco {
-            size: 18px;
+            size: 16px;
             name: root.icon;
-            tint: root.primary ? #ffffff : (root.accent ? Th.neon : Th.text);
+            tint: root.primary ? Th.on-acc : (root.accent ? Th.neon : Th.text);
         }
         Text {
             text: root.text;
-            color: root.primary ? #ffffff : (root.accent ? Th.neon : Th.text);
-            font-size: 13.5px;
+            color: root.primary ? Th.on-acc : (root.accent ? Th.neon : Th.text);
+            font-size: 13px;
             font-weight: root.primary ? 600 : 500;
             vertical-alignment: center;
         }
@@ -102,19 +270,22 @@ component NField inherits Rectangle {
     in-out property <string> value;
     in property <string> placeholder;
     in property <string> trail-icon;
+    in property <bool> enabled: true;
+    in property <InputType> input-type: InputType.text;
     callback edited(string);
     callback accepted();
     callback trail-clicked();
-    height: 36px;
-    border-radius: 10px;
+    height: 30px;
+    border-radius: 4px;
     background: Th.fld;
     border-width: 1px;
     border-color: ti.has-focus ? Th.neon : Th.fln;
+    opacity: root.enabled ? 1.0 : 0.45;
     clip: true;
     // TextInput di luar layout supaya teks panjang tidak melebarkan jendela
     Rectangle {
-        x: 14px;
-        width: parent.width - 14px - (root.trail-icon != "" ? 40px : 14px);
+        x: 10px;
+        width: parent.width - 10px - (root.trail-icon != "" ? 34px : 10px);
         height: parent.height;
         clip: true;
         ti := TextInput {
@@ -125,6 +296,8 @@ component NField inherits Rectangle {
             color: Th.text;
             font-size: 13px;
             single-line: true;
+            read-only: !root.enabled;
+            input-type: root.input-type;
             vertical-alignment: center;
             edited => { root.edited(self.text); }
             accepted => { root.accepted(); }
@@ -138,13 +311,13 @@ component NField inherits Rectangle {
         }
     }
     if root.trail-icon != "" : Rectangle {
-        x: parent.width - 40px;
-        width: 40px;
+        x: parent.width - 34px;
+        width: 34px;
         background: tta.has-hover ? Th.hover : transparent;
         Rectangle { x: 0px; width: 1px; background: Th.fln; }
         Ico {
-            width: 18px;
-            height: 18px;
+            width: 16px;
+            height: 16px;
             x: (parent.width - self.width) / 2;
             y: (parent.height - self.height) / 2;
             name: root.trail-icon;
@@ -174,9 +347,9 @@ export component NewDialog inherits Window {
     preferred-width: 740px;
     min-width: 740px;
     max-width: 740px;
-    preferred-height: 264px;
-    min-height: 264px;
-    max-height: 264px;
+    preferred-height: 236px;
+    min-height: 236px;
+    max-height: 236px;
     background: Th.dbg;
 
     in-out property <string> url;
@@ -240,7 +413,7 @@ export component NewDialog inherits Window {
                         edited(t) => { root.url-edited(t); }
                         accepted => { root.url-submitted(); }
                     }
-                    NBtn { width: 92px; height: 36px; text: "Salin"; icon: "file"; accent: true; clicked => { root.copy-url(); } }
+                    NBtn { width: 92px; text: "Salin"; icon: "file"; accent: true; clicked => { root.copy-url(); } }
                 }
                 HorizontalLayout {
                     spacing: 10px;
@@ -267,29 +440,29 @@ export component NewDialog inherits Window {
                     NLabel { icon: "grid"; text: "Kategori"; }
                     ddbox := Rectangle {
                         horizontal-stretch: 1;
-                        height: 36px;
-                        border-radius: 10px;
+                        height: 30px;
+                        border-radius: 4px;
                         background: dd.has-hover ? Th.hover : Th.fld;
                         border-width: 1px;
                         border-color: Th.fln;
                         HorizontalLayout {
-                            padding-left: 14px;
-                            padding-right: 12px;
-                            spacing: 10px;
-                            CIco { size: 18px; name: root.cat-icon; tint: Th.text; }
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 8px;
+                            CIco { size: 16px; name: root.cat-icon; tint: Th.text; }
                             Text { text: root.cat-label; color: Th.text; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; }
                             CIco { size: 14px; name: "chev"; tint: Th.text; }
                         }
                         dd := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.cat-pop(ddbox.absolute-position.x, ddbox.absolute-position.y + ddbox.height, ddbox.width); } }
                     }
                     Rectangle {
-                        width: 42px;
-                        height: 36px;
-                        border-radius: 10px;
+                        width: 34px;
+                        height: 30px;
+                        border-radius: 4px;
                         background: pta.has-hover ? Th.hover : Th.fld;
                         border-width: 1px;
                         border-color: Th.fln;
-                        Ico { width: 18px; height: 18px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; name: "plus"; tint: Th.text; }
+                        Ico { width: 16px; height: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; name: "plus"; tint: Th.text; }
                         pta := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.cm-new(); } }
                     }
                 }
@@ -318,7 +491,7 @@ export component NewDialog inherits Window {
         HorizontalLayout {
             padding-top: 12px;
             spacing: 10px;
-            NBtn { width: 196px; text: "Tambahkan ke antrian"; icon: "clock"; enabled: root.ready; clicked => { root.start(false); } }
+            NBtn { width: 190px; text: "Tambahkan ke antrian"; icon: "clock"; enabled: root.ready; clicked => { root.start(false); } }
             // pesan kesalahan tautan + tawaran unduh video (kosong bila tidak ada)
             HorizontalLayout {
                 horizontal-stretch: 1;
@@ -344,7 +517,7 @@ export component NewDialog inherits Window {
                     TouchArea { clicked => { root.media-audio(); } }
                 }
             }
-            NBtn { width: 148px; text: "Mulai unduh"; icon: "play"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
+            NBtn { width: 140px; text: "Mulai unduh"; icon: "play"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
             NBtn { width: 92px; text: "Batal"; clicked => { root.cancel(); } }
         }
     }
@@ -400,7 +573,7 @@ export component ProgressDialog inherits Window {
     callback dlg-confirm();
     callback dlg-cancel();
 
-    property <length> ph: done ? 166px : 262px;
+    property <length> ph: done ? 150px : 254px;
     title: done ? "Unduhan selesai" : "Mengunduh file";
     icon: @image-url("../icons/icon.png");
     min-width: 600px;
@@ -419,7 +592,7 @@ export component ProgressDialog inherits Window {
             Rectangle {
                 width: 52px;
                 height: 52px;
-                border-radius: 12px;
+                border-radius: 6px;
                 background: Th.fld;
                 border-width: 1px;
                 border-color: Th.fln;
@@ -449,9 +622,9 @@ export component ProgressDialog inherits Window {
             }
             Rectangle {
                 width: 76px;
-                height: 38px;
-                y: 7px;
-                border-radius: 10px;
+                height: 34px;
+                y: 9px;
+                border-radius: 4px;
                 background: Th.neon-soft;
                 border-width: 1px;
                 border-color: Th.neon;
@@ -461,13 +634,13 @@ export component ProgressDialog inherits Window {
         Rectangle { height: 12px; }
         Rectangle {
             height: 8px;
-            border-radius: 4px;
+            border-radius: 2px;
             background: Th.fln;
             Rectangle {
                 x: 0px;
                 width: parent.width * clamp(root.pct, 0.0, 1.0);
-                border-radius: 4px;
-                background: Th.neon;
+                border-radius: 2px;
+                background: Th.acc;
             }
         }
         Rectangle { height: 8px; }
@@ -514,13 +687,13 @@ export component ProgressDialog inherits Window {
             spacing: 4px;
             for s in root.segs : Rectangle {
                 horizontal-stretch: 1;
-                border-radius: 3px;
+                border-radius: 2px;
                 background: Th.fln;
                 Rectangle {
                     x: 0px;
                     width: parent.width * clamp(s, 0.0, 1.0);
-                    border-radius: 3px;
-                    background: Th.neon;
+                    border-radius: 2px;
+                    background: Th.acc;
                 }
             }
         }
@@ -530,7 +703,7 @@ export component ProgressDialog inherits Window {
             padding-top: 12px;
             spacing: 10px;
             alignment: end;
-            NBtn { width: 120px; text: root.primary-text; icon: root.primary-text == "Jeda" ? "pause" : "play"; primary: true; clicked => { root.primary(); } }
+            NBtn { width: 116px; text: root.primary-text; icon: root.primary-text == "Jeda" ? "pause" : "play"; primary: true; clicked => { root.primary(); } }
             NBtn { width: 100px; text: root.secondary-text; clicked => { root.secondary(); } }
         }
     }
@@ -545,7 +718,7 @@ export component ProgressDialog inherits Window {
             Rectangle {
                 width: 60px;
                 height: 60px;
-                border-radius: 14px;
+                border-radius: 6px;
                 background: Th.fld;
                 border-width: 1px;
                 border-color: Th.fln;
@@ -570,7 +743,7 @@ export component ProgressDialog inherits Window {
                     height: 22px;
                     x: parent.width - 17px;
                     y: parent.height - 17px;
-                    border-radius: 11px;
+                    border-radius: 4px;
                     background: #22c55e;
                     border-width: 2px;
                     border-color: Th.dbg;
@@ -596,8 +769,8 @@ export component ProgressDialog inherits Window {
             padding-top: 12px;
             spacing: 10px;
             alignment: end;
-            NBtn { width: 132px; text: "Buka folder"; icon: "folder"; clicked => { root.open-folder(); } }
-            NBtn { width: 116px; text: "Buka file"; icon: "file"; primary: true; clicked => { root.open-file(); } }
+            NBtn { width: 124px; text: "Buka folder"; icon: "folder"; clicked => { root.open-folder(); } }
+            NBtn { width: 108px; text: "Buka file"; icon: "file"; primary: true; clicked => { root.open-file(); } }
         }
     }
 
@@ -621,9 +794,9 @@ export component MediaDialog inherits Window {
     icon: @image-url("../icons/icon.png");
     min-width: 560px;
     max-width: 560px;
-    min-height: 400px;
-    max-height: 400px;
-    background: Th.bg;
+    min-height: 396px;
+    max-height: 396px;
+    background: Th.dbg;
 
     in property <image> thumb;
     in property <bool> has-thumb;
@@ -647,14 +820,14 @@ export component MediaDialog inherits Window {
 
     VerticalLayout {
         padding: 18px;
-        spacing: 8px;
+        spacing: 6px;
         HorizontalLayout {
             spacing: 14px;
             height: 78px;
             Rectangle {
                 width: 138px;
-                border-radius: 8px;
-                background: Th.side;
+                border-radius: 4px;
+                background: Th.fld;
                 clip: true;
                 if root.has-thumb : Image {
                     source: root.thumb;
@@ -682,49 +855,47 @@ export component MediaDialog inherits Window {
         Rectangle { height: 4px; }
         HorizontalLayout {
             spacing: 10px;
-            FieldLabel { text: "Format"; width: 74px; vertical-alignment: center; }
-            ComboBox {
-                model: ["Video (MP4)", "Audio (MP3)"];
-                current-index <=> root.kind-index;
-                selected(v) => { root.kind-changed(); }
+            FieldLabel { text: "Format"; width: 56px; vertical-alignment: center; }
+            DSeg {
+                horizontal-stretch: 1;
+                items: ["Video (MP4)", "Audio (MP3)"];
+                index <=> root.kind-index;
+                picked => { root.kind-changed(); }
             }
             FieldLabel { text: "Kualitas"; width: 64px; horizontal-alignment: right; vertical-alignment: center; }
-            ComboBox {
-                model: root.quality-model;
-                current-index <=> root.quality-index;
+            DStep {
+                horizontal-stretch: 1;
+                items: root.quality-model;
+                index <=> root.quality-index;
             }
         }
         FieldLabel { text: "Simpan ke"; }
-        HorizontalLayout {
-            spacing: 8px;
-            LineEdit { text <=> root.dir; horizontal-stretch: 1; edited(t) => { root.dir-edited(t); } }
-            IconBtn { icon: "folder"; clicked => { root.pick-folder(); } }
-        }
+        NField { value <=> root.dir; trail-icon: "folder"; edited(t) => { root.dir-edited(t); } trail-clicked => { root.pick-folder(); } }
         FieldLabel { text: "Nama file"; }
-        LineEdit { text <=> root.filename; edited(t) => { root.name-edited(t); } }
+        NField { value <=> root.filename; edited(t) => { root.name-edited(t); } }
         Text {
             text: root.hint;
             color: root.hint-bad ? Th.err : Th.mute;
             font-size: 11.5px;
             wrap: word-wrap;
-            height: 34px;
+            height: 46px;
         }
         Rectangle { vertical-stretch: 1; }
-        Rectangle { height: 1px; background: Th.line; }
+        Rectangle { height: 1px; background: Th.fln; }
         HorizontalLayout {
             padding-top: 10px;
             spacing: 8px;
-            DBtn { width: 172px; text: "Tambahkan ke antrian"; enabled: root.ready; clicked => { root.start(false); } }
+            NBtn { width: 176px; text: "Tambahkan ke antrian"; icon: "clock"; enabled: root.ready; clicked => { root.start(false); } }
             Rectangle { horizontal-stretch: 1; }
-            DBtn { width: 120px; text: "Mulai unduh"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
-            DBtn { width: 76px; text: "Batal"; clicked => { root.cancel(); } }
+            NBtn { width: 130px; text: "Mulai unduh"; icon: "play"; primary: true; enabled: root.ready; clicked => { root.start(true); } }
+            NBtn { width: 80px; text: "Batal"; clicked => { root.cancel(); } }
         }
     }
 }
 
 // ===================== Pengaturan =====================
 component SCard inherits Rectangle {
-    border-radius: 12px;
+    border-radius: 6px;
     border-width: 1px;
     border-color: Th.line;
     background: Th.card;
@@ -734,9 +905,9 @@ component SCard inherits Rectangle {
 component SRow inherits Rectangle {
     in property <string> title;
     in property <string> desc;
-    min-height: 54px;
+    min-height: 46px;
     HorizontalLayout {
-        padding: 12px;
+        padding: 10px;
         spacing: 12px;
         VerticalLayout {
             horizontal-stretch: 1;
@@ -754,14 +925,14 @@ component STab inherits Rectangle {
     in property <string> label;
     in property <bool> on;
     callback clicked();
-    height: 40px;
-    border-radius: 9px;
-    background: on ? Th.acc : (ta.has-hover ? Th.hover : transparent);
+    height: 32px;
+    border-radius: 4px;
+    background: on ? Th.sel : (ta.has-hover ? Th.hover : transparent);
     HorizontalLayout {
-        padding-left: 12px;
-        spacing: 12px;
-        CIco { size: 17px; name: root.icon; tint: root.on ? #ffffff : Th.mute; }
-        Text { text: root.label; color: root.on ? #ffffff : Th.text; font-size: 13px; font-weight: root.on ? 600 : 400; vertical-alignment: center; }
+        padding-left: 10px;
+        spacing: 10px;
+        CIco { size: 16px; name: root.icon; tint: root.on ? Th.text : Th.mute; }
+        Text { text: root.label; color: Th.text; font-size: 13px; font-weight: root.on ? 600 : 400; vertical-alignment: center; }
     }
     ta := TouchArea { clicked => { root.clicked(); } }
 }
@@ -787,7 +958,7 @@ export component SettingsDialog inherits Window {
     in-out property <string> kbps;
     in-out property <int> unit-index: 1;
     in-out property <string> tmp;
-    in property <string> ext-msg: "Klik salah satu browser. Aplikasi menyiapkan ekstensi dan langsung membuka halaman ekstensi browser tersebut. Pairing berjalan otomatis, tidak perlu token.";
+    in property <string> ext-msg: "Klik salah satu browser. Halaman ekstensi browser terbuka dan file ekstensi (.zip) ditampilkan di Explorer. Nyalakan Mode pengembang di halaman ekstensi, lalu seret file .zip itu ke halaman tersebut. Pairing berjalan otomatis, tidak perlu token.";
     in property <string> version;
 
     in property <bool> dlg-open;
@@ -832,26 +1003,26 @@ export component SettingsDialog inherits Window {
                     font-weight: 600;
                 }
                 if root.tab == 0 : SCard {
-                    SRow { title: "Tutup jendela utama ke tray"; desc: "Aplikasi tetap berjalan di latar belakang agar unduhan dari browser tetap tertangkap."; Switch { checked <=> root.tray; } }
-                    SRow { title: "Tampilkan jendela Unduhan selesai"; Switch { checked <=> root.showdone; } }
-                    SRow { title: "Jalankan saat Windows menyala"; desc: "Aplikasi langsung berjalan di tray agar unduhan dari browser selalu tertangkap."; Switch { checked <=> root.autorun; } }
-                    SRow { title: "Mode gelap"; desc: "Langsung diterapkan ke semua jendela setelah Simpan."; Switch { checked <=> root.dark; } }
+                    SRow { title: "Tutup jendela utama ke tray"; desc: "Aplikasi tetap berjalan di latar belakang agar unduhan dari browser tetap tertangkap."; DSwitch { checked <=> root.tray; } }
+                    SRow { title: "Tampilkan jendela Unduhan selesai"; DSwitch { checked <=> root.showdone; } }
+                    SRow { title: "Jalankan saat Windows menyala"; desc: "Aplikasi langsung berjalan di tray agar unduhan dari browser selalu tertangkap."; DSwitch { checked <=> root.autorun; } }
+                    SRow { title: "Mode gelap"; desc: "Langsung diterapkan ke semua jendela setelah Simpan."; DSwitch { checked <=> root.dark; } }
                 }
                 if root.tab == 1 : VerticalLayout {
                     spacing: 10px;
                     Text { text: "KECEPATAN"; color: Th.mute; font-size: 11px; font-weight: 600; }
                     SCard {
-                        SRow { title: "Batasi kecepatan unduh"; desc: "Berlaku untuk semua unduhan sekaligus."; Switch { checked <=> root.lim; } }
+                        SRow { title: "Batasi kecepatan unduh"; desc: "Berlaku untuk semua unduhan sekaligus."; DSwitch { checked <=> root.lim; } }
                         SRow {
                             title: "Kecepatan maksimum";
                             opacity: root.lim ? 1.0 : 0.45;
-                            LineEdit { width: 96px; text <=> root.kbps; enabled: root.lim; input-type: number; }
-                            ComboBox { width: 96px; model: ["KB/s", "MB/s"]; current-index <=> root.unit-index; enabled: root.lim; }
+                            VCenter { width: 90px; NField { value <=> root.kbps; enabled: root.lim; input-type: InputType.number; } }
+                            DSeg { width: 100px; items: ["KB/s", "MB/s"]; index <=> root.unit-index; opacity: root.lim ? 1.0 : 0.45; }
                         }
                     }
                     Text { text: "KONEKSI"; color: Th.mute; font-size: 11px; font-weight: 600; }
                     SCard {
-                        SRow { title: "Koneksi per unduhan"; desc: "Lebih banyak bisa lebih cepat, tapi sebagian server menolaknya."; SpinBox { width: 110px; minimum: 1; maximum: 32; value <=> root.conn; } }
+                        SRow { title: "Koneksi per unduhan"; desc: "Lebih banyak bisa lebih cepat, tapi sebagian server menolaknya."; DNum { minimum: 1; maximum: 32; value <=> root.conn; } }
                     }
                 }
                 if root.tab == 2 : VerticalLayout {
@@ -860,9 +1031,9 @@ export component SettingsDialog inherits Window {
                     SCard {
                         SRow { title: "Simpan sementara di"; desc: "File diunduh ke sini dulu, lalu dipindah ke folder tujuan saat selesai. Tombol Bawaan mengembalikan ke folder standar."; }
                         HorizontalLayout {
-                            padding: 12px;
+                            padding: 10px;
                             spacing: 8px;
-                            LineEdit { text <=> root.tmp; horizontal-stretch: 1; }
+                            NField { value <=> root.tmp; horizontal-stretch: 1; }
                             DBtn { width: 92px; text: "Browse…"; clicked => { root.pick-tmp(); } }
                             DBtn { width: 78px; text: "Bawaan"; clicked => { root.clear-tmp(); } }
                         }
@@ -874,19 +1045,19 @@ export component SettingsDialog inherits Window {
                     SCard {
                         SRow {
                             title: "Pasang ekstensi browser";
-                            desc: "Unduhan di browser otomatis dialihkan ke aplikasi ini.";
+                            desc: "Membuka halaman ekstensi browser dan menampilkan file .zip untuk diseret ke sana.";
                             DBtn { width: 76px; text: "Chrome"; clicked => { root.install-browser("chrome"); } }
                             DBtn { width: 60px; text: "Edge"; clicked => { root.install-browser("edge"); } }
                             DBtn { width: 66px; text: "Brave"; clicked => { root.install-browser("brave"); } }
                         }
                         SRow {
-                            title: "Folder ekstensi";
-                            desc: "Folder yang dipilih di Muat yang belum dikemas. Selalu berisi versi terbaru.";
-                            DBtn { width: 150px; text: "Buka folder ekstensi"; clicked => { root.open-ext-folder(); } }
+                            title: "File ekstensi (.zip)";
+                            desc: "Satu file berisi seluruh ekstensi, siap diseret ke halaman ekstensi browser. Selalu versi terbaru.";
+                            DBtn { width: 150px; text: "Tampilkan file .zip"; clicked => { root.open-ext-folder(); } }
                         }
                     }
                     Rectangle {
-                        border-radius: 10px;
+                        border-radius: 4px;
                         background: Th.side;
                         min-height: ext-t.preferred-height + 24px;
                         ext-t := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.ext-msg; color: Th.mute; font-size: 12px; wrap: word-wrap; }
@@ -959,8 +1130,8 @@ export component CatPopup inherits Window {
             padding: 4px;
             ListView {
                 for c[i] in root.cats : Rectangle {
-                    height: 34px;
-                    border-radius: 7px;
+                    height: 30px;
+                    border-radius: 3px;
                     background: c.on ? Th.sel : (cta.has-hover ? Th.hover : transparent);
                     cta := TouchArea { clicked => { root.chosen(i); } }
                     HorizontalLayout {
@@ -972,7 +1143,7 @@ export component CatPopup inherits Window {
                         if c.custom : Rectangle {
                             width: 28px;
                             background: xta.has-hover ? Th.hover : transparent;
-                            border-radius: 6px;
+                            border-radius: 3px;
                             Text { text: "×"; color: Th.mute; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
                             xta := TouchArea { clicked => { root.deleted(i); } }
                         }
@@ -1004,20 +1175,19 @@ export component CatNewDialog inherits Window {
     preferred-height: cm-l.preferred-height;
     min-height: cm-l.preferred-height;
     max-height: cm-l.preferred-height;
-    background: Th.bg;
+    background: Th.dbg;
 
     cm-l := VerticalLayout {
         padding: 20px;
         spacing: 6px;
         FieldLabel { text: "Nama"; }
-        LineEdit { text <=> root.cm-name; placeholder-text: "Contoh: Game Mod"; }
+        NField { value <=> root.cm-name; placeholder: "Contoh: Game Mod"; }
         FieldLabel { text: "File Type"; }
-        LineEdit { text <=> root.cm-exts; placeholder-text: "mp4, mkv, avi"; }
+        NField { value <=> root.cm-exts; placeholder: "mp4, mkv, avi"; }
         FieldLabel { text: "Folder"; }
         HorizontalLayout {
             spacing: 8px;
-            LineEdit { text <=> root.cm-dir; placeholder-text: "Otomatis (Downloads\\Nama)"; horizontal-stretch: 1; }
-            IconBtn { icon: "folder"; clicked => { root.pick-folder(); } }
+            NField { value <=> root.cm-dir; placeholder: "Otomatis (Downloads\\Nama)"; horizontal-stretch: 1; trail-icon: "folder"; trail-clicked => { root.pick-folder(); } }
         }
         Text {
             text: root.cm-hint;
