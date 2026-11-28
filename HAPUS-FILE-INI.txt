@@ -1,0 +1,4 @@
+Hapus dari repo (sudah tidak dipakai sejak .crx dibuang):
+  extension-store/SmartDownloadManager-Extension.crx
+  extension-store/extension-key.pem   (kunci privat, jangan dibiarkan di repo)
+  tools/build_crx.py

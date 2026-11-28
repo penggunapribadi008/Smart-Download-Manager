@@ -18,12 +18,10 @@ Lokal (opsional, butuh Rust stable): `cargo check` atau `cargo run`.
 
 ## Memasang ekstensi browser (Chrome / Edge / Brave)
 
-Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi sebagai **satu file**
-(`SmartDownloadManager-Extension.crx`, cadangan `.zip` di folder yang sama), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
-Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **seret file .crx itu ke halaman tersebut**. Bila browser menolak .crx (Chrome membatasi paket di luar toko), seret file .zip.
-Tombol **Tampilkan file .crx** menampilkan file yang sama kapan saja.
-
-Paket .crx ditanam saat kompilasi dari `extension-store/SmartDownloadManager-Extension.crx`. **Setiap kali isi `extensions/chromium` berubah, jalankan `python tools/build_crx.py`** (butuh `pip install cryptography`) lalu commit file .crx hasilnya. Jangan hapus `extension-store/extension-key.pem` agar ID ekstensi tetap sama. Pairing berjalan otomatis (tidak ada token yang perlu disalin).
+Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi sebagai **satu file `.zip`**
+(`SmartDownloadManager-Extension.zip` di folder data), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
+Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **tarik file .zip itu ke halaman tersebut**.
+Pairing berjalan otomatis (tidak ada token yang perlu disalin). Setelah aplikasi diperbarui, ulangi langkah ini bila ekstensinya ikut berubah.
 
 Pemasangan 1 klik hanya bisa lewat toko ekstensi (Chrome Web Store / Edge Add-ons). Lihat `extension-store/PUBLIKASI.md`.
 Setelah ekstensi terbit, isi `CHROME_STORE_URL` dan `EDGE_STORE_URL` di `src/ext.rs`; tombolnya otomatis membuka halaman toko.
@@ -37,6 +35,14 @@ Saat mouse berada di atas video di browser, muncul tombol **Unduh** (seperti IDM
 aplikasi membuka dialog untuk memilih kualitas dan folder. Menempel tautan YouTube dll. di dialog Unduhan baru juga menawarkan mode ini.
 Prosesnya memakai yt-dlp, ffmpeg, dan deno yang diunduh otomatis sekali saja ke `%LOCALAPPDATA%\Smart Download Manager\tools\bin`
 (yt-dlp diperiksa pembaruannya tiap hari; pesan galat lengkap tersimpan di `%LOCALAPPDATA%\\Smart Download Manager\\yt-dlp-log.txt`). Tombol di video bisa dimatikan dari popup ekstensi.
+
+## Pembaruan otomatis
+
+Aplikasi memeriksa rilis terbaru di GitHub Releases (repositori harus **publik**) ±12 detik setelah menyala, lalu tiap 6 jam.
+Bila ada versi baru, muncul dialog **Pembaruan tersedia**; **Perbarui sekarang** mengunduh installer, memeriksa SHA-256 (bila GitHub menyediakannya),
+menjalankannya secara senyap (Windows meminta izin administrator sekali), lalu membuka aplikasi lagi. Unduhan yang berjalan dijeda dulu.
+Matikan/cek manual di **Pengaturan > Tentang**. Nomor build ditanam dari `github.run_number` (env `SDM_BUILD`), jadi build manual
+bertag `v<versi>-build<N>` juga dianggap pembaruan bila N lebih besar.
 
 ## Struktur
 

@@ -1,5 +1,5 @@
 ; Installer Smart Download Manager (NSIS). Dibuat otomatis oleh GitHub Actions.
-; Pemakaian: makensis /DVERSION=0.5.0 /DEXE=..\dist\SmartDownloadManager.exe installer\installer.nsi
+; Pemakaian: makensis /DVERSION=1.5.0 /DEXE=..\dist\SmartDownloadManager.exe installer\installer.nsi
 Unicode true
 !include "MUI2.nsh"
 
@@ -35,6 +35,14 @@ BrandingText "${APPNAME} ${VERSION}"
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Indonesian"
+
+; Pemasangan senyap (/S) dipakai pembaruan otomatis: jalankan lagi aplikasinya setelah selesai.
+; Lewat explorer.exe supaya aplikasi berjalan sebagai pengguna biasa, bukan sebagai administrator.
+Function .onInstSuccess
+  IfSilent 0 skiprun
+  Exec '"$WINDIR\explorer.exe" "$INSTDIR\${APPEXE}"'
+  skiprun:
+FunctionEnd
 
 Section "Install"
   ; tutup aplikasi yang sedang berjalan agar berkasnya bisa diganti

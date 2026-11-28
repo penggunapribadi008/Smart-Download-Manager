@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Th, Ico, CIco, ConfirmOverlay } from "common.slint";
+import { Th, Ico, CIco, ConfirmOverlay, DupOverlay } from "common.slint";
 
 export struct CatData {
     key: string,
@@ -378,6 +378,16 @@ export component NewDialog inherits Window {
     in property <bool> dlg-danger;
     in property <bool> dlg-has-cancel: true;
 
+    // file ganda
+    in property <bool> dup-open;
+    in property <string> dup-name;
+    in property <string> dup-alt;
+    in property <string> dup-where;
+
+    callback dup-skip();
+    callback dup-overwrite();
+    callback dup-rename();
+
     callback url-edited(string);
     callback url-submitted();
     callback copy-url();
@@ -530,6 +540,14 @@ export component NewDialog inherits Window {
         has-cancel: root.dlg-has-cancel;
         confirm(c) => { root.dlg-confirm(); }
         cancel => { root.dlg-cancel(); }
+    }
+    if root.dup-open : DupOverlay {
+        name: root.dup-name;
+        alt: root.dup-alt;
+        where-text: root.dup-where;
+        skip => { root.dup-skip(); }
+        overwrite => { root.dup-overwrite(); }
+        rename => { root.dup-rename(); }
     }
 }
 
@@ -811,6 +829,16 @@ export component MediaDialog inherits Window {
     in property <bool> hint-bad;
     in property <bool> ready;
 
+    // file ganda
+    in property <bool> dup-open;
+    in property <string> dup-name;
+    in property <string> dup-alt;
+    in property <string> dup-where;
+
+    callback dup-skip();
+    callback dup-overwrite();
+    callback dup-rename();
+
     callback kind-changed();
     callback pick-folder();
     callback dir-edited(string);
@@ -891,6 +919,15 @@ export component MediaDialog inherits Window {
             NBtn { width: 80px; text: "Batal"; clicked => { root.cancel(); } }
         }
     }
+
+    if root.dup-open : DupOverlay {
+        name: root.dup-name;
+        alt: root.dup-alt;
+        where-text: root.dup-where;
+        skip => { root.dup-skip(); }
+        overwrite => { root.dup-overwrite(); }
+        rename => { root.dup-rename(); }
+    }
 }
 
 // ===================== Pengaturan =====================
@@ -958,8 +995,11 @@ export component SettingsDialog inherits Window {
     in-out property <string> kbps;
     in-out property <int> unit-index: 1;
     in-out property <string> tmp;
-    in property <string> ext-msg: "Klik salah satu browser. Halaman ekstensi browser terbuka dan file ekstensi (.crx) ditampilkan di Explorer. Nyalakan Mode pengembang di halaman ekstensi, lalu seret file .crx itu ke halaman tersebut. Pairing berjalan otomatis, tidak perlu token.";
+    in property <string> ext-msg;
     in property <string> version;
+    in-out property <bool> autoupd: true;
+    in property <string> upd-msg;
+    in property <bool> upd-busy;
 
     in property <bool> dlg-open;
     in property <string> dlg-title;
@@ -968,7 +1008,7 @@ export component SettingsDialog inherits Window {
     callback pick-tmp();
     callback clear-tmp();
     callback install-browser(string);
-    callback open-ext-folder();
+    callback check-update();
     callback save();
     callback cancel();
     callback dlg-close();
@@ -1045,18 +1085,13 @@ export component SettingsDialog inherits Window {
                     SCard {
                         SRow {
                             title: "Pasang ekstensi browser";
-                            desc: "Membuka halaman ekstensi browser dan menampilkan file .zip untuk diseret ke sana.";
+                            desc: "Tarik file .zip ke ekstensi browser";
                             DBtn { width: 76px; text: "Chrome"; clicked => { root.install-browser("chrome"); } }
                             DBtn { width: 60px; text: "Edge"; clicked => { root.install-browser("edge"); } }
                             DBtn { width: 66px; text: "Brave"; clicked => { root.install-browser("brave"); } }
                         }
-                        SRow {
-                            title: "File ekstensi (.crx)";
-                            desc: "Satu file berisi seluruh ekstensi, siap diseret ke halaman ekstensi browser (cadangan .zip ada di folder yang sama).";
-                            DBtn { width: 150px; text: "Tampilkan file .crx"; clicked => { root.open-ext-folder(); } }
-                        }
                     }
-                    Rectangle {
+                    if root.ext-msg != "" : Rectangle {
                         border-radius: 4px;
                         background: Th.side;
                         min-height: ext-t.preferred-height + 24px;
@@ -1075,6 +1110,14 @@ export component SettingsDialog inherits Window {
                                 Text { text: "Smart Download Manager"; color: Th.text; font-size: 15px; font-weight: 700; }
                                 Text { text: "Versi " + root.version; color: Th.mute; font-size: 12px; }
                             }
+                        }
+                    }
+                    SCard {
+                        SRow { title: "Perbarui otomatis"; desc: "Periksa rilis baru di GitHub saat aplikasi berjalan, lalu tawarkan pemasangannya."; DSwitch { checked <=> root.autoupd; } }
+                        SRow {
+                            title: "Periksa pembaruan";
+                            desc: root.upd-msg != "" ? root.upd-msg : "Cek sekarang apakah ada versi yang lebih baru.";
+                            DBtn { width: 132px; text: root.upd-busy ? "Memeriksa…" : "Periksa sekarang"; enabled: !root.upd-busy; clicked => { root.check-update(); } }
                         }
                     }
                     Text { text: "Download manager multi-koneksi dengan resume dan integrasi browser. Data aplikasi disimpan di %LOCALAPPDATA%\\Smart Download Manager."; color: Th.mute; font-size: 11.5px; wrap: word-wrap; }
@@ -1201,6 +1244,95 @@ export component CatNewDialog inherits Window {
             padding-top: 8px;
             DBtn { width: 84px; text: "Batal"; clicked => { root.cancel(); } }
             DBtn { width: 96px; text: "Simpan"; primary: true; enabled: root.cm-name != ""; clicked => { root.save(root.cm-name, root.cm-exts, root.cm-dir); } }
+        }
+    }
+}
+
+
+// ===================== Pembaruan aplikasi =====================
+export component UpdateDialog inherits Window {
+    in-out property <bool> top-most: false;
+    always-on-top: top-most;
+    title: "Pembaruan Smart Download Manager";
+    icon: @image-url("../icons/icon.png");
+    preferred-width: 480px;
+    min-width: 480px;
+    max-width: 480px;
+    preferred-height: 318px;
+    min-height: 318px;
+    max-height: 318px;
+    background: Th.dbg;
+
+    in property <string> head;
+    in property <string> sub;
+    in property <string> notes;
+    in property <bool> busy;
+    in property <float> progress;
+    in property <string> status;
+    in property <bool> status-bad;
+    in property <bool> can-install: true;
+
+    callback install();
+    callback later();
+
+    VerticalLayout {
+        padding: 18px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            height: 48px;
+            Image { source: @image-url("../icons/icon.png"); width: 44px; height: 44px; }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 3px;
+                Text { text: root.head; color: Th.text; font-size: 16px; font-weight: 700; overflow: elide; }
+                Text { text: root.sub; color: Th.mute; font-size: 12px; overflow: elide; }
+            }
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            border-radius: 4px;
+            background: Th.fld;
+            border-width: 1px;
+            border-color: Th.fln;
+            Text {
+                x: 10px;
+                y: 8px;
+                width: parent.width - 20px;
+                height: parent.height - 16px;
+                text: root.notes;
+                color: Th.mute;
+                font-size: 12px;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        if root.busy : Rectangle {
+            height: 6px;
+            border-radius: 3px;
+            background: Th.line;
+            Rectangle {
+                x: 0px;
+                width: parent.width * clamp(root.progress, 0.0, 1.0);
+                border-radius: 3px;
+                background: Th.acc;
+            }
+        }
+        Text {
+            text: root.status;
+            color: root.status-bad ? Th.err : Th.mute;
+            font-size: 11.5px;
+            wrap: word-wrap;
+            height: 32px;
+        }
+        Rectangle { height: 1px; background: Th.fln; }
+        HorizontalLayout {
+            padding-top: 4px;
+            spacing: 8px;
+            alignment: end;
+            NBtn { width: 92px; text: root.busy ? "Batal" : "Nanti"; clicked => { root.later(); } }
+            NBtn { width: 176px; text: "Perbarui sekarang"; icon: "download"; primary: true; enabled: root.can-install && !root.busy; clicked => { root.install(); } }
         }
     }
 }

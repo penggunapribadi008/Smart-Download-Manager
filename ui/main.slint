@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Th, ThemeCtl, Icons, Ico, CIco, ConfirmOverlay } from "common.slint";
-import { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatPopup, CatNewDialog, CatData } from "dialogs.slint";
-export { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatPopup, CatNewDialog, CatData, ThemeCtl }
+import { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatPopup, CatNewDialog, UpdateDialog, CatData } from "dialogs.slint";
+export { NewDialog, ProgressDialog, MediaDialog, SettingsDialog, CatPopup, CatNewDialog, UpdateDialog, CatData, ThemeCtl }
 
 export struct RowData {
     id: string,
@@ -174,8 +174,15 @@ component RowView inherits Rectangle {
     callback quick();
     callback menu(string);
     height: 60px;
-    background: d.selected ? Th.sel : (rta.has-hover ? Th.hover : transparent);
+    background: d.selected ? Th.sel : (rta.has-hover || nta.has-hover ? Th.hover : transparent);
     border-radius: 4px;
+
+    // nama file panjang: bisa digeser (drag) ke kiri/kanan; Shift + roda mouse atau geser dua jari juga bisa
+    in-out property <length> name-off: 0px;
+    property <length> drag-base: 0px;
+    property <length> name-max: max(0px, name-t.preferred-width - name-box.width);
+    property <string> nm: d.name;
+    changed nm => { root.name-off = 0px; }
 
     rta := TouchArea {
         pointer-event(e) => {
@@ -213,12 +220,42 @@ component RowView inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 spacing: 3px;
-                Text {
-                    text: d.name;
-                    color: Th.text;
-                    font-size: 13.5px;
-                    font-weight: 600;
-                    overflow: elide;
+                name-box := Rectangle {
+                    height: 19px;
+                    clip: true;
+                    name-t := Text {
+                        x: -min(root.name-off, root.name-max);
+                        width: root.name-off > 0px ? self.preferred-width : parent.width;
+                        height: parent.height;
+                        text: d.name;
+                        color: Th.text;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    nta := TouchArea {
+                        mouse-cursor: root.name-max > 0px ? (self.pressed ? MouseCursor.grabbing : MouseCursor.grab) : MouseCursor.default;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                root.drag-base = root.name-off;
+                                root.row-clicked(e.modifiers.control, e.modifiers.shift);
+                            }
+                        }
+                        moved => {
+                            if (self.pressed && root.name-max > 0px) {
+                                root.name-off = clamp(root.drag-base - (self.mouse-x - self.pressed-x), 0px, root.name-max);
+                            }
+                        }
+                        double-clicked => { root.row-double-clicked(); }
+                        scroll-event(e) => {
+                            if (root.name-max > 0px && (e.delta-x != 0px || e.modifiers.shift)) {
+                                root.name-off = clamp(root.name-off - (e.delta-x != 0px ? e.delta-x : e.delta-y), 0px, root.name-max);
+                                return EventResult.accept;
+                            }
+                            return EventResult.reject;
+                        }
+                    }
                 }
                 Text {
                     text: d.sub;

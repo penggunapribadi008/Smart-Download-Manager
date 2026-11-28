@@ -76,6 +76,39 @@ pub fn open_default(path: &PathBuf) {
     }
 }
 
+/// Jalankan installer pembaruan secara senyap (`/S`). Memakai ShellExecute "open" supaya Windows
+/// menampilkan permintaan izin administrator (UAC); `Command` biasa gagal untuk installer yang minta admin.
+/// Kembali `Ok` hanya bila installer benar-benar dijalankan (UAC disetujui).
+pub fn run_installer(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(hwnd: isize, op: *const u16, file: *const u16, params: *const u16, dir: *const u16, show: i32) -> isize;
+        }
+        let wide = |s: &std::ffi::OsStr| -> Vec<u16> { s.encode_wide().chain(std::iter::once(0)).collect() };
+        let op: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let params: Vec<u16> = "/S".encode_utf16().chain(std::iter::once(0)).collect();
+        let file = wide(path.as_os_str());
+        let dir = path.parent().map(|p| wide(p.as_os_str()));
+        let dir_ptr = dir.as_ref().map(|d| d.as_ptr()).unwrap_or(std::ptr::null());
+        let r = unsafe { ShellExecuteW(0, op.as_ptr(), file.as_ptr(), params.as_ptr(), dir_ptr, 1) };
+        if r <= 32 {
+            return Err(format!(
+                "Installer pembaruan tidak bisa dijalankan (kode {}). Izin administrator mungkin ditolak.",
+                r
+            ));
+        }
+        Ok(())
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = path;
+        Err("Pembaruan otomatis hanya tersedia di Windows.".to_string())
+    }
+}
+
 /// Ikon aplikasi default untuk sebuah ekstensi (mis. ".rar" -> ikon WinRAR). `None` bila aplikasi
 /// defaultnya Explorer / belum ada / bukan Windows; pemanggil lalu memakai ikon bawaan (oranye).
 pub fn assoc_icon(ext: &str) -> Option<crate::peicon::Rgba> {

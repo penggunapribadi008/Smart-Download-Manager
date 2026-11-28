@@ -11,6 +11,7 @@ mod server;
 mod sys;
 mod tags;
 mod ui;
+mod update;
 
 use slint::ComponentHandle;
 use std::sync::Mutex;
@@ -63,6 +64,9 @@ fn main() {
         let _g = rt.enter();
         engine::spawn_ticker(core.clone());
     }
+
+    // pembaruan otomatis (cek rilis GitHub di latar belakang)
+    dialogs::start_auto_update();
 
     // ---- tray ----
     let m_open = MenuItem::new("Buka Smart Download Manager", true, None);

@@ -97,25 +97,74 @@ fn needs_cookies() -> &'static Mutex<std::collections::HashSet<String>> {
 fn log_failure(core: &Core, what: &str, url: &str, stderr: &str) {
     let deno = bin_dir(core).join(exe("deno")).exists();
     let text = format!(
-        "[{}] {}\nURL: {}\ndeno terpasang: {}\n\n{}\n",
+        "[{}] {}\nURL: {}\ndeno terpasang: {}\n\n{}\n\n",
         engine::now(),
         what,
         url,
         deno,
         stderr
     );
-    let _ = std::fs::write(core.data_dir.join("yt-dlp-log.txt"), text);
+    append_log(core, &text);
+}
+
+/// Tambahkan teks ke `yt-dlp-log.txt` (dipangkas bila sudah lebih dari ±200 KB).
+fn append_log(core: &Core, text: &str) {
+    use std::io::Write;
+    let path = core.data_dir.join("yt-dlp-log.txt");
+    let big = std::fs::metadata(&path).map(|m| m.len() > 200_000).unwrap_or(false);
+    let mut o = std::fs::OpenOptions::new();
+    o.create(true).write(true);
+    if big {
+        o.truncate(true);
+    } else {
+        o.append(true);
+    }
+    if let Ok(mut f) = o.open(&path) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+/// Catatan diagnosa bebas (mis. daftar tautan video yang dicoba) ke `yt-dlp-log.txt`.
+pub fn log_note(core: &Core, text: &str) {
+    append_log(core, &format!("[{}] {}\n\n", engine::now(), text));
+}
+
+/// User-Agent browser terakhir yang dikirim ekstensi (dipakai bersama referer/cookie bila situsnya bukan YouTube).
+fn ua_cell() -> &'static Mutex<String> {
+    static S: OnceLock<Mutex<String>> = OnceLock::new();
+    S.get_or_init(|| Mutex::new(String::new()))
+}
+
+pub fn set_ua(ua: &str) {
+    let ua = ua.trim();
+    if !ua.is_empty() && ua.len() < 400 && !ua.contains(['\r', '\n']) {
+        *ua_cell().lock().unwrap() = ua.to_string();
+    }
 }
 
 fn net_args(cmd: &mut Command, referer: &Option<String>, cookies: &Option<String>) {
     if let Some(r) = referer {
         if !r.is_empty() {
             cmd.arg("--referer").arg(r);
+            // pemutar web (hls.js dll.) mengirim Origin; sebagian CDN menolak permintaan tanpa Origin
+            if let Ok(u) = reqwest::Url::parse(r) {
+                let o = u.origin().ascii_serialization();
+                if o != "null" {
+                    cmd.arg("--add-header").arg(format!("Origin:{}", o));
+                }
+            }
         }
     }
     if let Some(c) = cookies {
         if !c.is_empty() {
             cmd.arg("--add-header").arg(format!("Cookie:{}", c));
+        }
+    }
+    // Pembacaan YouTube tahap pertama tanpa referer/cookie: biarkan yt-dlp memakai UA-nya sendiri.
+    if referer.is_some() || cookies.is_some() {
+        let ua = ua_cell().lock().unwrap().clone();
+        if !ua.is_empty() {
+            cmd.arg("--user-agent").arg(ua);
         }
     }
 }
@@ -678,7 +727,12 @@ pub async fn run(core: Arc<Core>, id: String, ctrl: Arc<AtomicU8>) {
         Some(i) if i > 0 => dl.filename[..i].to_string(),
         _ => dl.filename.clone(),
     };
-    let final_name = core.unique_name(&dl.dir, &format!("{}.{}", stem, ext));
+    // "Timpa" dipilih pengguna: pakai nama persis (berkas lama diganti saat dipindah); selain itu hindari tabrakan nama
+    let final_name = if dl.overwrite {
+        format!("{}.{}", stem, ext)
+    } else {
+        core.unique_name(&dl.dir, &format!("{}.{}", stem, ext))
+    };
     {
         let mut m = core.map.lock().unwrap();
         if let Some(e) = m.get_mut(&id) {

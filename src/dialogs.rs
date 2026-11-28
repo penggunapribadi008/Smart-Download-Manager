@@ -4,7 +4,8 @@ use crate::engine::{self, Core, CustomCat, Download, NewReq, ProbeInfo};
 use crate::host;
 use crate::media;
 use crate::sys;
-use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl, CatPopup, CatNewDialog};
+use crate::update;
+use crate::ui::{self, core, CatData, MediaDialog, NewDialog, ProgressDialog, SettingsDialog, ThemeCtl, CatPopup, CatNewDialog, UpdateDialog};
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -249,6 +250,18 @@ struct NewState {
 
 thread_local! {
     static NEW: RefCell<Option<NewState>> = RefCell::new(None);
+    /// "Mulai unduh" (true) atau "Tambahkan ke antrian" (false) yang tertunda sambil menunggu jawaban file ganda
+    static DUP_N: std::cell::Cell<bool> = std::cell::Cell::new(true);
+    static DUP_M: std::cell::Cell<bool> = std::cell::Cell::new(true);
+}
+
+/// Kalimat penjelasan untuk dialog "File sudah ada".
+fn dup_where(cf: &engine::Conflict) -> &'static str {
+    match (cf.on_disk, cf.in_list) {
+        (true, true) => "File ini sudah ada di folder tujuan dan di daftar unduhan.",
+        (true, false) => "File dengan nama ini sudah ada di folder tujuan.",
+        _ => "Unduhan dengan nama ini sudah ada di daftar.",
+    }
 }
 
 fn nwin() -> Option<NewDialog> {
@@ -467,6 +480,11 @@ fn close_new() {
 }
 
 fn submit(start: bool) {
+    submit_inner(start, None);
+}
+
+/// `choice`: None = belum ditanya; Some(true) = timpa; Some(false) = buat nama lain.
+fn submit_inner(start: bool, choice: Option<bool>) {
     let Some(win) = nwin() else { return };
     let Some((Some(info), category, referer, cookies)) =
         nst(|s| (s.info.clone(), s.category.clone(), s.referer.clone(), s.cookies.clone()))
@@ -479,7 +497,23 @@ fn submit(start: bool) {
     if name.is_empty() || dir.is_empty() {
         return;
     }
-    let id = core().add(url, name, dir, category, &info, referer, cookies);
+    let overwrite = match choice {
+        Some(o) => o,
+        None => {
+            let fname = Core::file_name_for(&name, &info);
+            if let Some(cf) = core().check_conflict(&dir, &fname) {
+                // file ganda: tanya dulu (Lewati / Timpa / Buat nama lain)
+                DUP_N.with(|d| d.set(start));
+                win.set_dup_name(fname.into());
+                win.set_dup_alt(cf.alt.clone().into());
+                win.set_dup_where(dup_where(&cf).into());
+                win.set_dup_open(true);
+                return;
+            }
+            false
+        }
+    };
+    let id = core().add(url, name, dir, category, &info, referer, cookies, overwrite);
     close_new();
     if start {
         // dialog progres dibuat lebih dulu supaya unduhan yang selesai sangat cepat tidak membuka dialog "selesai" ganda
@@ -547,6 +581,9 @@ fn create_new() {
     });
     win.on_media_video(|| go_media("mp4"));
     win.on_media_audio(|| go_media("mp3"));
+    win.on_dup_skip(close_new);
+    win.on_dup_overwrite(|| submit_inner(DUP_N.with(|d| d.get()), Some(true)));
+    win.on_dup_rename(|| submit_inner(DUP_N.with(|d| d.get()), Some(false)));
     win.on_start(submit);
     win.on_cancel(close_new);
     win.window().on_close_requested(|| {
@@ -1171,6 +1208,11 @@ fn close_media() {
 }
 
 fn submit_media(start: bool) {
+    submit_media_inner(start, None);
+}
+
+/// `choice`: None = belum ditanya; Some(true) = timpa; Some(false) = buat nama lain.
+fn submit_media_inner(start: bool, choice: Option<bool>) {
     let Some(win) = mwin() else { return };
     let Some((url, referer, cookies, quals)) =
         mst(|s| (s.url.clone(), s.referer.clone(), s.cookies.clone(), s.qualities.clone()))
@@ -1184,7 +1226,22 @@ fn submit_media(start: bool) {
     let title = media_title(&win);
     let quality = quals.get(win.get_quality_index().max(0) as usize).copied().unwrap_or(0);
     let kind = if win.get_kind_index() == 1 { "mp3" } else { "mp4" };
-    let id = core().add_media(url, title, dir, media_category().to_string(), kind.to_string(), quality, referer, cookies);
+    let overwrite = match choice {
+        Some(o) => o,
+        None => {
+            let fname = Core::media_name(&title, kind);
+            if let Some(cf) = core().check_conflict(&dir, &fname) {
+                DUP_M.with(|d| d.set(start));
+                win.set_dup_name(fname.into());
+                win.set_dup_alt(cf.alt.clone().into());
+                win.set_dup_where(dup_where(&cf).into());
+                win.set_dup_open(true);
+                return;
+            }
+            false
+        }
+    };
+    let id = core().add_media(url, title, dir, media_category().to_string(), kind.to_string(), quality, referer, cookies, overwrite);
     close_media();
     if start {
         open_progress(&id);
@@ -1275,6 +1332,9 @@ fn create_media() {
             media_ready();
         });
     });
+    win.on_dup_skip(close_media);
+    win.on_dup_overwrite(|| submit_media_inner(DUP_M.with(|d| d.get()), Some(true)));
+    win.on_dup_rename(|| submit_media_inner(DUP_M.with(|d| d.get()), Some(false)));
     win.on_start(submit_media);
     win.on_cancel(close_media);
     win.window().on_close_requested(|| {
@@ -1334,25 +1394,37 @@ pub fn open_media(req: NewReq) {
 
     let (url, referer, cookies) = (req.url.clone(), req.referer.clone(), req.cookies.clone());
     let candidates = req.candidates.clone();
+    let frame = req.frame.clone().filter(|f| *f != req.url);
     let page_title = title_for_candidates(&req);
     let c = core().clone();
     let weak = win.as_weak();
     host::spawn(async move {
         let mut r = media::probe_cached(&c, &url, referer.clone(), cookies.clone()).await;
-        // Situs yang tidak dikenal yt-dlp: coba tautan video langsung yang terdeteksi di halaman
+        // Situs yang tidak dikenal yt-dlp: coba iframe pemutar, lalu tautan video langsung yang terdeteksi di halaman
         if let Err(first) = r.clone() {
+            let mut plan: Vec<(String, Option<String>)> = Vec::new();
+            if let Some(f) = &frame {
+                // yt-dlp sering bisa membaca pemutar tersemat dari alamat iframe-nya sendiri (referer = halaman induk)
+                plan.push((f.clone(), Some(url.clone())));
+            }
+            for cand in candidates.iter().take(8) {
+                plan.push((cand.clone(), referer.clone().or_else(|| Some(url.clone()))));
+            }
+            let mut tried: Vec<String> = Vec::new();
             let mut found = false;
-            for cand in candidates.iter().take(6) {
-                let cref = referer.clone().or_else(|| Some(url.clone()));
-                if let Ok(mut info) = media::probe_cached(&c, cand, cref, cookies.clone()).await {
+            for (cu, cref) in plan {
+                tried.push(cu.clone());
+                if let Ok(mut info) = media::probe_cached(&c, &cu, cref.clone(), cookies.clone()).await {
                     if !page_title.is_empty() {
                         info.title = page_title.clone();
                     }
-                    let (cand2, w2) = (cand.clone(), weak.clone());
+                    // unduhan nanti memakai tautan + referer yang terbukti bisa dibaca
+                    let (cu2, cref2, w2) = (cu.clone(), cref.clone(), weak.clone());
                     let _ = w2.upgrade_in_event_loop(move |_| {
                         mst(|s| {
                             if s.gen == gen {
-                                s.url = cand2;
+                                s.url = cu2;
+                                s.referer = cref2;
                             }
                         });
                     });
@@ -1362,7 +1434,13 @@ pub fn open_media(req: NewReq) {
                 }
             }
             if !found && first.contains("belum didukung") {
-                r = Err("Situs ini belum didukung dan tidak ada tautan video langsung yang bisa dibaca di halaman ini (mungkin dilindungi).".to_string());
+                media::log_note(&c, &format!("Gagal total.\nhalaman: {}\nframe: {:?}\ndicoba: {:?}", url, frame, tried));
+                let msg = if tried.is_empty() {
+                    "Situs ini belum didukung dan belum ada tautan video yang terdeteksi di halaman ini. Putar videonya beberapa detik, lalu coba unduh lagi."
+                } else {
+                    "Situs ini belum didukung dan tautan video yang terdeteksi tidak bisa dibaca (mungkin dilindungi)."
+                };
+                r = Err(msg.to_string());
             }
         }
         let thumb = r.as_ref().ok().map(|i| i.thumbnail.clone()).filter(|t| !t.is_empty());
@@ -1415,6 +1493,7 @@ pub fn open_settings() {
     win.set_tray(s.close_to_tray);
     win.set_showdone(s.show_done_window);
     win.set_autorun(autostart);
+    win.set_autoupd(s.auto_update);
     win.set_lim(s.speed_limit);
     win.set_conn(s.connections.clamp(1, 32) as i32);
     let k = if s.speed_kbps == 0 { 1024 } else { s.speed_kbps };
@@ -1465,14 +1544,26 @@ pub fn open_settings() {
             Err(e) => w.set_ext_msg(e.into()),
         }
     });
-    win.on_open_ext_folder(|| {
+    win.on_check_update(|| {
         let Some(w) = swin() else { return };
-        match crate::ext::open_folder(core()) {
-            Ok(path) => {
-                w.set_ext_msg(format!("File ekstensi (.zip) ditampilkan di Explorer. Seret ke halaman ekstensi browser (Mode pengembang harus menyala): {}", path).into());
-            }
-            Err(e) => w.set_ext_msg(e.into()),
-        }
+        w.set_upd_busy(true);
+        w.set_upd_msg("Memeriksa pembaruan…".into());
+        let weak = w.as_weak();
+        let c = core().clone();
+        host::spawn(async move {
+            let r = update::check(&c).await;
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                w.set_upd_busy(false);
+                match r {
+                    Ok(Some(u)) => {
+                        w.set_upd_msg(format!("Versi {} tersedia.", u.label).into());
+                        offer_update(u, true);
+                    }
+                    Ok(None) => w.set_upd_msg("Kamu sudah memakai versi terbaru.".into()),
+                    Err(e) => w.set_upd_msg(e.into()),
+                }
+            });
+        });
     });
     win.on_dlg_close(|| {
         if let Some(w) = swin() {
@@ -1486,6 +1577,7 @@ pub fn open_settings() {
         s.connections = (w.get_conn().max(1) as u32).clamp(1, 32);
         s.close_to_tray = w.get_tray();
         s.show_done_window = w.get_showdone();
+        s.auto_update = w.get_autoupd();
         s.speed_limit = w.get_lim();
         let v: f64 = w.get_kbps().replace(',', ".").trim().parse().unwrap_or(1024.0);
         let v = if v.is_finite() { v.max(1.0) } else { 1024.0 };
@@ -1539,4 +1631,153 @@ pub fn apply_theme_all() {
     if let Some(w) = swin() {
         w.global::<ThemeCtl>().set_mode(m);
     }
+}
+
+// =====================================================================
+// Pembaruan otomatis (dialog + pemeriksaan berkala)
+// =====================================================================
+
+thread_local! {
+    static UPD: RefCell<Option<UpdateDialog>> = RefCell::new(None);
+    /// tag rilis yang sudah ditawarkan di sesi ini (pemeriksaan otomatis tidak mengulang tawaran yang sama)
+    static UPD_SEEN: RefCell<String> = RefCell::new(String::new());
+    static UPD_INFO: RefCell<Option<update::Update>> = RefCell::new(None);
+    static UPD_CANCEL: RefCell<Option<Arc<std::sync::atomic::AtomicBool>>> = RefCell::new(None);
+}
+
+fn upd_win() -> Option<UpdateDialog> {
+    UPD.with(|u| u.borrow().as_ref().map(|w| w.clone_strong()))
+}
+
+fn upd_cancel_download() {
+    if let Some(c) = UPD_CANCEL.with(|c| c.borrow_mut().take()) {
+        c.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+fn close_update() {
+    upd_cancel_download();
+    if let Some(w) = upd_win() {
+        let _ = w.hide();
+    }
+    let _ = slint::invoke_from_event_loop(|| UPD.with(|u| *u.borrow_mut() = None));
+}
+
+/// Tampilkan dialog pembaruan. `manual` = dari tombol "Periksa sekarang" (selalu tampil);
+/// pemeriksaan otomatis hanya menawarkan satu rilis sekali per sesi aplikasi.
+pub fn offer_update(u: update::Update, manual: bool) {
+    if !manual && UPD_SEEN.with(|s| *s.borrow() == u.tag) {
+        return;
+    }
+    UPD_SEEN.with(|s| *s.borrow_mut() = u.tag.clone());
+    if upd_win().is_none() {
+        let Ok(win) = UpdateDialog::new() else { return };
+        win.global::<ThemeCtl>().set_mode(ui::theme_mode());
+        win.on_later(close_update);
+        win.on_install(start_update);
+        win.window().on_close_requested(|| {
+            upd_cancel_download();
+            let _ = slint::invoke_from_event_loop(|| UPD.with(|u| *u.borrow_mut() = None));
+            slint::CloseRequestResponse::HideWindow
+        });
+        UPD.with(|w| *w.borrow_mut() = Some(win));
+    }
+    let Some(win) = upd_win() else { return };
+    let notes = if u.notes.is_empty() { "Perbaikan dan peningkatan.".to_string() } else { u.notes.clone() };
+    win.set_head("Pembaruan tersedia".into());
+    win.set_sub(format!("Versi {} siap dipasang. Kamu memakai versi {}.", u.label, env!("CARGO_PKG_VERSION")).into());
+    win.set_notes(notes.into());
+    win.set_busy(false);
+    win.set_progress(0.0);
+    win.set_status_bad(false);
+    win.set_status("Unduhan yang sedang berjalan dijeda sebentar. Aplikasi dibuka lagi otomatis setelah pemasangan.".into());
+    win.set_can_install(true);
+    UPD_INFO.with(|i| *i.borrow_mut() = Some(u));
+    crate::ui::show_centered(&win, UpdateDialog::set_top_most);
+}
+
+fn start_update() {
+    let Some(win) = upd_win() else { return };
+    let Some(u) = UPD_INFO.with(|i| i.borrow().clone()) else { return };
+    win.set_busy(true);
+    win.set_can_install(false);
+    win.set_status_bad(false);
+    win.set_status("Mengunduh pembaruan…".into());
+    win.set_progress(0.0);
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    UPD_CANCEL.with(|c| *c.borrow_mut() = Some(cancel.clone()));
+    let weak = win.as_weak();
+    let c = core().clone();
+    host::spawn(async move {
+        let w2 = weak.clone();
+        let mut last = Instant::now();
+        let res = update::download(&c, &u, &cancel, move |got, total| {
+            // jangan membanjiri thread UI: perbarui paling sering tiap 120 ms
+            if got < total && last.elapsed() < Duration::from_millis(120) {
+                return;
+            }
+            last = Instant::now();
+            let p = if total > 0 { (got as f32 / total as f32).min(1.0) } else { 0.0 };
+            let txt = if total > 0 {
+                format!("Mengunduh pembaruan… {} dari {}", ui::fmt_size(got), ui::fmt_size(total))
+            } else {
+                format!("Mengunduh pembaruan… {}", ui::fmt_size(got))
+            };
+            let _ = w2.upgrade_in_event_loop(move |w| {
+                w.set_progress(p);
+                w.set_status(txt.into());
+            });
+        })
+        .await;
+        match res {
+            Ok(path) => {
+                let _ = weak.upgrade_in_event_loop(|w| {
+                    w.set_progress(1.0);
+                    w.set_status("Memasang pembaruan… setujui izin administrator bila diminta.".into());
+                });
+                // ShellExecute menunggu jawaban UAC, jadi dijalankan di thread terpisah
+                let r = host::spawn_blocking(move || update::install(&path)).await;
+                match r {
+                    Ok(Ok(())) => {
+                        // installer sudah jalan: jeda unduhan, simpan status, lalu keluar supaya file .exe bisa diganti
+                        c.pause_all();
+                        c.persist();
+                        let _ = slint::invoke_from_event_loop(|| {
+                            let _ = slint::quit_event_loop();
+                        });
+                    }
+                    Ok(Err(e)) => update_failed(weak, e),
+                    Err(e) => update_failed(weak, e.to_string()),
+                }
+            }
+            Err(e) => update_failed(weak, e),
+        }
+    });
+}
+
+fn update_failed(weak: slint::Weak<UpdateDialog>, msg: String) {
+    let _ = weak.upgrade_in_event_loop(move |w| {
+        w.set_busy(false);
+        w.set_can_install(true);
+        w.set_status_bad(true);
+        w.set_status(msg.into());
+    });
+}
+
+/// Pemeriksaan pembaruan otomatis: sekali ±12 detik setelah aplikasi menyala, lalu tiap 6 jam.
+/// Mengikuti pengaturan "Perbarui otomatis" (dibaca ulang tiap putaran).
+pub fn start_auto_update() {
+    let c = core().clone();
+    host::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(12)).await;
+        loop {
+            let on = c.settings.lock().unwrap().auto_update;
+            if on {
+                if let Ok(Some(u)) = update::check(&c).await {
+                    let _ = slint::invoke_from_event_loop(move || offer_update(u, false));
+                }
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        }
+    });
 }

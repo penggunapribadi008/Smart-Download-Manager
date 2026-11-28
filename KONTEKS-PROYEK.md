@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 0.5.0-dev (build 27). Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.0. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -184,3 +184,11 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 - 2026-11-26 (build 33): .crx DIBATALKAN. Diuji Rama: ekstensi .crx terpasang tetapi Chrome mengunci saklarnya di Off ("not listed in the Chrome Web Store"). Kembali ke .zip (drag ke halaman ekstensi, Mode pengembang menyala, jadi ekstensi unpacked). `ext.rs` kembali hanya menulis .zip; `include_bytes!` .crx dibuang. File `extension-store/SmartDownloadManager-Extension.crx`, `extension-key.pem` dan `tools/build_crx.py` tidak terpakai lagi dan boleh dihapus.
 - 2026-11-27 (build 34): ikon aplikasi default kini berlaku untuk SEMUA jenis selain .exe (`ui::assoc_ext`, `dialogs::assoc_image`), termasuk kartu jenis file di dialog Unduhan baru (`paint_type`). Klik ganda baris selesai = buka FILE dengan aplikasi default untuk semua jenis (sebelumnya hanya arsip); folder lewat tombol/menu "Buka folder". Bila default-nya Explorer/tidak ada, ikon bawaan berwarna dipakai.
 
+
+- 2026-11-29 (v1.5.0): enam permintaan Rama (Rust/Slint belum dikompilasi di sandbox: tanpa cargo/jaringan):
+  1. Versi 1.5.0 (`Cargo.toml`, ekstensi 1.5.0). Tag rilis manual kini `v<versi>-build<N>`; `SDM_BUILD` = run_number ditanam ke app.
+  2. **Pembaruan otomatis** (`src/update.rs`, UI `UpdateDialog` di dialogs.slint, logika di akhir `dialogs.rs`): cek `api.github.com/repos/penggunapribadi008/Smart-Download-Manager/releases`, bandingkan (major, minor, patch, build), unduh aset `SmartDownloadManager-Setup.exe` ke %TEMP%, cek SHA-256 (field `digest`), jalankan `/S` lewat `ShellExecuteW` (`sys::run_installer`), pause_all + keluar. Installer (`.onInstSuccess`) membuka app lagi via explorer.exe bila senyap. Pengaturan baru `auto_update` (Pengaturan > Tentang: saklar + tombol Periksa sekarang). Syarat: repo publik.
+  3. Video tidak terdeteksi (idlixku dll.): (a) `background.js` kini menyimpan hasil deteksi di `chrome.storage.session` (service worker MV3 tidur dan memori hilang; ini penyebab paling mungkin), (b) deteksi lewat Content-Type (`onHeadersReceived`), (c) `sniff.js` (MAIN world, semua frame) mengenali playlist `#EXTM3U` dari fetch/XHR walau tanpa .m3u8, (d) alamat iframe pemutar (`NewReq.frame`) dicoba yt-dlp lebih dulu dengan referer halaman induk, (e) Origin + User-Agent browser (`NewReq.ua`, `media::set_ua`) dikirim ke yt-dlp untuk situs non-YouTube, (f) kegagalan total dicatat di `yt-dlp-log.txt` (kini append). Manifest min Chrome 111. Belum terbukti di situs Rama.
+  4. .crx dibuang: `ext.rs` hanya menulis .zip, tombol "Tampilkan file .crx" dihapus; deskripsi "Tarik file .zip ke ekstensi browser". Berkas `extension-store/*.crx`, `extension-key.pem`, `tools/build_crx.py` boleh dihapus.
+  5. File ganda: `Core::check_conflict` + dialog `DupOverlay` (common.slint) di NewDialog dan MediaDialog: Lewati / Timpa / Buat nama lain. `add`/`add_media` punya parameter `overwrite`; `Download.overwrite` membuat `media.rs` tidak menambah (1).
+  6. Nama file di dashboard bisa digeser: drag di nama (atau Shift+roda / geser dua jari), `RowView` di main.slint.

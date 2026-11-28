@@ -56,6 +56,9 @@ pub struct Download {
     pub tmp: Option<String>,
     #[serde(default)]
     pub media: Option<MediaSpec>,
+    /// Pengguna memilih "Timpa" saat nama file sudah ada: nama tidak diganti dengan (1), (2), dst.
+    #[serde(default)]
+    pub overwrite: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -76,6 +79,9 @@ pub struct Settings {
     /// "" = ikut tema sistem, "light" atau "dark".
     #[serde(default)]
     pub theme: String,
+    /// Periksa pembaruan aplikasi otomatis (GitHub Releases).
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
 }
 
 /// Kategori buatan pengguna: `n` nama, `d` folder (kosong = otomatis), `e` daftar ekstensi.
@@ -100,6 +106,10 @@ fn default_kbps() -> u64 {
     1024
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -112,6 +122,7 @@ impl Default for Settings {
             temp_dir: String::new(),
             cats: Vec::new(),
             theme: String::new(),
+            auto_update: true,
         }
     }
 }
@@ -131,6 +142,21 @@ pub struct NewReq {
     /// tautan media langsung yang terdeteksi di halaman (cadangan bila yt-dlp tidak mengenali situsnya)
     #[serde(default)]
     pub candidates: Vec<String>,
+    /// alamat iframe tempat pemutar video berada (bila video ada di dalam iframe)
+    #[serde(default)]
+    pub frame: Option<String>,
+    /// User-Agent browser; dipakai yt-dlp supaya CDN yang mengikat tautan ke browser tetap mau melayani
+    #[serde(default)]
+    pub ua: Option<String>,
+}
+
+/// Nama file yang sudah ada (di folder tujuan atau di daftar unduhan) saat unduhan baru ditambahkan.
+#[derive(Clone, Debug)]
+pub struct Conflict {
+    pub on_disk: bool,
+    pub in_list: bool,
+    /// nama pengganti bila pengguna memilih "Buat nama lain"
+    pub alt: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -454,12 +480,15 @@ impl Core {
         quality: u32,
         referer: Option<String>,
         cookies: Option<String>,
+        overwrite: bool,
     ) -> String {
-        let mut base = sanitize(&title);
-        if base.is_empty() {
-            base = "video".to_string();
-        }
-        let name = self.unique_name(&dir, &format!("{}.{}", base, if kind == "mp3" { "mp3" } else { "mp4" }));
+        let wanted = Self::media_name(&title, &kind);
+        let name = if overwrite {
+            self.drop_same(&dir, &wanted);
+            wanted
+        } else {
+            self.unique_name(&dir, &wanted)
+        };
         let id = uuid::Uuid::new_v4().to_string();
         let dl = Download {
             id: id.clone(),
@@ -480,6 +509,7 @@ impl Core {
             speed: 0.0,
             tmp: None,
             media: Some(MediaSpec { kind, quality }),
+            overwrite,
         };
         self.map.lock().unwrap().insert(
             id.clone(),
@@ -543,6 +573,62 @@ impl Core {
         self.host.downloads_changed(self.list());
     }
 
+    /// Nama file untuk unduhan biasa: nama yang diketik pengguna, atau nama dari server bila kosong.
+    pub fn file_name_for(filename: &str, info: &ProbeInfo) -> String {
+        let name = sanitize(filename);
+        if name.is_empty() {
+            info.filename.clone()
+        } else {
+            name
+        }
+    }
+
+    /// Nama file unduhan video/audio: judul + ekstensi (mp4 | mp3).
+    pub fn media_name(title: &str, kind: &str) -> String {
+        let mut base = sanitize(title);
+        if base.is_empty() {
+            base = "video".to_string();
+        }
+        format!("{}.{}", base, if kind == "mp3" { "mp3" } else { "mp4" })
+    }
+
+    /// Cek apakah `name` di `dir` sudah ada (di disk atau di daftar unduhan). `None` = aman dipakai.
+    pub fn check_conflict(&self, dir: &str, name: &str) -> Option<Conflict> {
+        let on_disk = Path::new(dir).join(name).exists();
+        let in_list = {
+            let m = self.map.lock().unwrap();
+            m.values()
+                .any(|e| e.dl.dir.eq_ignore_ascii_case(dir) && e.dl.filename.eq_ignore_ascii_case(name))
+        };
+        if !on_disk && !in_list {
+            return None;
+        }
+        Some(Conflict { on_disk, in_list, alt: self.unique_name(dir, name) })
+    }
+
+    /// Mode "Timpa": buang entri lama dengan nama + folder yang sama dari daftar (file di disk tidak
+    /// dihapus di sini; ia ditimpa saat unduhan baru berjalan/selesai).
+    fn drop_same(&self, dir: &str, name: &str) {
+        let removed: Vec<Entry> = {
+            let mut m = self.map.lock().unwrap();
+            let ids: Vec<String> = m
+                .values()
+                .filter(|e| e.dl.dir.eq_ignore_ascii_case(dir) && e.dl.filename.eq_ignore_ascii_case(name))
+                .map(|e| e.dl.id.clone())
+                .collect();
+            ids.iter().filter_map(|i| m.remove(i)).collect()
+        };
+        for e in removed {
+            e.ctrl.store(CANCEL, Ordering::SeqCst);
+            if let Some(t) = &e.dl.tmp {
+                let _ = std::fs::remove_file(t);
+            }
+            if e.dl.media.is_some() {
+                crate::media::cleanup(&self.temp_dir(), &e.dl.id);
+            }
+        }
+    }
+
     pub(crate) fn unique_name(&self, dir: &str, name: &str) -> String {
         let (stem, ext) = match name.rfind('.') {
             Some(i) if i > 0 => (&name[..i], &name[i..]),
@@ -573,12 +659,15 @@ impl Core {
         info: &ProbeInfo,
         referer: Option<String>,
         cookies: Option<String>,
+        overwrite: bool,
     ) -> String {
-        let mut name = sanitize(&filename);
-        if name.is_empty() {
-            name = info.filename.clone();
-        }
-        let name = self.unique_name(&dir, &name);
+        let name = Self::file_name_for(&filename, info);
+        let name = if overwrite {
+            self.drop_same(&dir, &name);
+            name
+        } else {
+            self.unique_name(&dir, &name)
+        };
         let id = uuid::Uuid::new_v4().to_string();
         let conns = self.settings.lock().unwrap().connections;
         let dl = Download {
@@ -600,6 +689,7 @@ impl Core {
             speed: 0.0,
             tmp: None,
             media: None,
+            overwrite,
         };
         self.map.lock().unwrap().insert(
             id.clone(),

@@ -164,3 +164,68 @@ export component ConfirmOverlay inherits Rectangle {
         }
     }
 }
+
+// Tombol teks dengan lebar mengikuti isi (dipakai DupOverlay).
+component DupBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary: false;
+    in property <bool> danger: false;
+    callback clicked();
+    height: 30px;
+    width: dt.preferred-width + 28px;
+    border-radius: 4px;
+    background: root.primary ? Th.acc : (dta.has-hover ? Th.hover : Th.side);
+    border-width: root.primary ? 0px : 1px;
+    border-color: root.danger ? Th.err : Th.line;
+    opacity: root.primary && dta.has-hover ? 0.88 : 1.0;
+    dt := Text {
+        text: root.text;
+        color: root.primary ? Th.on-acc : (root.danger ? Th.err : Th.text);
+        font-size: 13px;
+        font-weight: root.primary ? 600 : 500;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    dta := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// Konfirmasi file ganda: Lewati / Timpa / Buat nama lain.
+export component DupOverlay inherits Rectangle {
+    in property <string> name;
+    in property <string> alt;
+    in property <string> where-text;
+    callback skip();
+    callback overwrite();
+    callback rename();
+    background: #00000073;
+    TouchArea { }
+    Rectangle {
+        width: min(520px, parent.width - 32px);
+        height: dup-l.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        border-radius: 6px;
+        background: Th.card;
+        border-width: 1px;
+        border-color: Th.line;
+        dup-l := VerticalLayout {
+            padding: 18px;
+            spacing: 6px;
+            Text { text: "File sudah ada"; color: Th.text; font-size: 16px; font-weight: 700; }
+            Text { text: root.name; color: Th.text; font-size: 13px; font-weight: 600; overflow: elide; }
+            Text { text: root.where-text; color: Th.mute; font-size: 12px; overflow: elide; }
+            Text { text: "Nama lain: " + root.alt; color: Th.mute; font-size: 12px; overflow: elide; }
+            HorizontalLayout {
+                alignment: end;
+                spacing: 8px;
+                padding-top: 10px;
+                DupBtn { text: "Lewati"; clicked => { root.skip(); } }
+                DupBtn { text: "Timpa"; danger: true; clicked => { root.overwrite(); } }
+                DupBtn { text: "Buat nama lain"; primary: true; clicked => { root.rename(); } }
+            }
+        }
+    }
+}

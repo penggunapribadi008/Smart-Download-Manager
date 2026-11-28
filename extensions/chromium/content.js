@@ -5,6 +5,13 @@
   if (window.__sdmVideoBtn) return;
   window.__sdmVideoBtn = true;
 
+  // playlist video yang dikenali sniff.js (dunia halaman) diteruskan ke background untuk tab ini
+  window.addEventListener('message', (e) => {
+    const d = e.data;
+    if (e.source !== window || !d || d.__sdm !== 1 || typeof d.url !== 'string') return;
+    try { chrome.runtime.sendMessage({ type: 'found', url: d.url, kind: d.kind }); } catch (err) { /* abaikan */ }
+  });
+
   let enabled = true;
   chrome.storage.local.get({ videoButton: true }).then((c) => { enabled = c.videoButton; scan(); });
   chrome.storage.onChanged.addListener((ch) => {

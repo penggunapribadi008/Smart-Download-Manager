@@ -93,6 +93,9 @@ fn handle(core: &Arc<Core>, mut req: Request) {
         let mut body = String::new();
         let _ = req.as_reader().read_to_string(&mut body);
         if let Ok(r) = serde_json::from_str::<NewReq>(&body) {
+            if let Some(u) = &r.ua {
+                crate::media::set_ua(u);
+            }
             if r.url.starts_with("http://") || r.url.starts_with("https://") {
                 crate::host::spawn(crate::media::prefetch(core.clone(), r.url, r.referer, r.cookies));
             }
@@ -110,6 +113,9 @@ fn handle(core: &Arc<Core>, mut req: Request) {
         let _ = req.as_reader().read_to_string(&mut body);
         match serde_json::from_str::<NewReq>(&body) {
             Ok(mut r) if r.url.starts_with("http://") || r.url.starts_with("https://") => {
+                if let Some(u) = &r.ua {
+                    crate::media::set_ua(u);
+                }
                 // /media = tombol video di browser: unduh sebagai mp4/mp3 lewat yt-dlp
                 if path == "/media" && r.media.is_none() {
                     r.media = Some("mp4".to_string());

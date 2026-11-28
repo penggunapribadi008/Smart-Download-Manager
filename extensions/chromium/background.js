@@ -69,23 +69,68 @@ async function prefetchMedia(sender) {
 }
 
 // ---- deteksi media di halaman (untuk tombol video) ----
+// Service worker MV3 bisa "tidur" kapan saja dan memori hilang, jadi hasil deteksi disimpan juga di storage.session.
 const detected = new Map(); // tabId -> Map(url -> {url, type})
+let detLoaded = null;
+function loadDet() {
+  if (!detLoaded) {
+    detLoaded = (async () => {
+      try {
+        const all = await chrome.storage.session.get(null);
+        for (const [k, v] of Object.entries(all)) {
+          if (!k.startsWith('det:') || !Array.isArray(v)) continue;
+          const id = Number(k.slice(4));
+          const m = detected.get(id) || new Map();
+          v.forEach((x) => { if (x && x.url && !m.has(x.url)) m.set(x.url, x); });
+          detected.set(id, m);
+        }
+      } catch (e) { /* storage.session tidak tersedia: pakai memori saja */ }
+    })();
+  }
+  return detLoaded;
+}
+function saveDet(tabId) {
+  const m = detected.get(tabId);
+  try { chrome.storage.session.set({ ['det:' + tabId]: m ? [...m.values()] : [] }); } catch (e) { /* abaikan */ }
+}
+async function addDet(tabId, url, type) {
+  if (tabId < 0 || !/^https?:/i.test(url || '')) return;
+  await loadDet();
+  if (!detected.has(tabId)) detected.set(tabId, new Map());
+  const m = detected.get(tabId);
+  if (m.has(url)) return;
+  m.set(url, { url, type });
+  if (m.size > 16) m.delete(m.keys().next().value);
+  saveDet(tabId);
+}
+const SEG_RE = /(\/|=|_|-)(seg|segment|chunk|frag|init)[-_]?\d*\.(mp4|m4a|webm)/i;
+function typeOfUrl(u) {
+  if (/\.m3u8(\?|#|$)/i.test(u)) return 'm3u8';
+  if (/\.mpd(\?|#|$)/i.test(u)) return 'mpd';
+  const m = /\.(mp4|webm|mkv|flv|mp3|m4a|ogg|wav)(\?|#|$)/i.exec(u);
+  return m ? m[1].toLowerCase() : null;
+}
 chrome.webRequest.onBeforeRequest.addListener((d) => {
-  if (d.tabId < 0) return;
-  const u = d.url;
-  let type = null;
-  if (/\.m3u8(\?|#|$)/i.test(u)) type = 'm3u8';
-  else if (/\.mpd(\?|#|$)/i.test(u)) type = 'mpd';
-  else { const m = /\.(mp4|webm|mkv|flv|mp3|m4a|ogg|wav)(\?|#|$)/i.exec(u); if (m) type = m[1].toLowerCase(); }
-  if (!type) return;
-  if (/(\/|=|_|-)(seg|segment|chunk|frag|init)[-_]?\d*\.(mp4|m4a|webm)/i.test(u)) return; // potongan kecil
-  if (!detected.has(d.tabId)) detected.set(d.tabId, new Map());
-  const m = detected.get(d.tabId);
-  m.set(u, { url: u, type });
-  if (m.size > 12) m.delete(m.keys().next().value);
+  const type = typeOfUrl(d.url);
+  if (!type || SEG_RE.test(d.url)) return;
+  addDet(d.tabId, d.url, type);
 }, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other'] });
-chrome.tabs.onUpdated.addListener((id, info) => { if (info.status === 'loading' && info.url) detected.delete(id); });
-chrome.tabs.onRemoved.addListener((id) => detected.delete(id));
+// Alamat tanpa ekstensi yang jelas (mis. /stream/abc, playlist.txt): kenali dari Content-Type jawabannya.
+chrome.webRequest.onHeadersReceived.addListener((d) => {
+  if (d.tabId < 0 || typeOfUrl(d.url)) return;
+  const h = (d.responseHeaders || []).reduce((o, x) => { o[x.name.toLowerCase()] = x.value || ''; return o; }, {});
+  const ct = (h['content-type'] || '').toLowerCase();
+  const len = parseInt(h['content-length'] || '0', 10);
+  let type = null;
+  if (/mpegurl/.test(ct)) type = 'm3u8';
+  else if (/dash\+xml/.test(ct)) type = 'mpd';
+  else if (/^(video|audio)\//.test(ct) && len > 500000) type = 'mp4';
+  if (type) addDet(d.tabId, d.url, type);
+}, { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other'] }, ['responseHeaders']);
+chrome.tabs.onUpdated.addListener((id, info) => {
+  if (info.status === 'loading' && info.url) { detected.delete(id); try { chrome.storage.session.remove('det:' + id); } catch (e) { /* abaikan */ } }
+});
+chrome.tabs.onRemoved.addListener((id) => { detected.delete(id); try { chrome.storage.session.remove('det:' + id); } catch (e) { /* abaikan */ } });
 
 async function sendMedia(m, sender) {
   const tabUrl = sender.tab && sender.tab.url;
@@ -96,6 +141,7 @@ async function sendMedia(m, sender) {
   const payload = { url, referer: tabUrl || null, cookies: await cookieHeader(url), title: (m.title || (sender.tab && sender.tab.title) || '').slice(0, 200) };
   if (!m.direct) payload.media = m.kind === 'mp3' ? 'mp3' : 'mp4';
   // tautan video langsung (dari elemen <video> dan permintaan jaringan halaman) sebagai cadangan
+  await loadDet();
   const cand = [];
   const addCand = (u) => { if (u && /^https?:/i.test(u) && u !== url && !cand.includes(u)) cand.push(u); };
   (m.srcs || []).forEach(addCand);
@@ -107,7 +153,11 @@ async function sendMedia(m, sender) {
       .forEach((d) => addCand(d.url));
   }
   if (cand.length) payload.candidates = cand.slice(0, 8);
-  if (sender.url && sender.url !== tabUrl) payload.referer = sender.url; // video di dalam iframe: referer = alamat iframe
+  payload.ua = navigator.userAgent;
+  if (sender.url && sender.url !== tabUrl && /^https?:/i.test(sender.url)) {
+    payload.referer = sender.url; // video di dalam iframe: referer = alamat iframe
+    payload.frame = sender.url; // dan alamat iframe dicoba juga oleh aplikasi (yt-dlp bisa membaca pemutar tersemat)
+  }
   try {
     return { ok: await send(payload, m.direct ? '/download' : '/media') };
   } catch (e) {
@@ -204,8 +254,14 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     return true;
   }
   if (m.type === 'detected') {
-    const t = sender.tab && detected.get(sender.tab.id);
-    reply(t ? [...t.values()].reverse() : []);
+    loadDet().then(() => {
+      const t = sender.tab && detected.get(sender.tab.id);
+      reply(t ? [...t.values()].reverse() : []);
+    });
+    return true;
+  }
+  if (m.type === 'found') {
+    if (sender.tab && typeof m.url === 'string') addDet(sender.tab.id, m.url, /\.mpd(\?|#|$)/i.test(m.url) ? 'mpd' : 'm3u8');
     return false;
   }
   if (m.type === 'media') {
