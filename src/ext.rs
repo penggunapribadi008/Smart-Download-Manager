@@ -22,10 +22,6 @@ fn ext_files() -> Vec<(&'static str, &'static [u8])> {
     ]
 }
 
-// Isi dengan alamat halaman ekstensi di toko setelah dipublikasikan, supaya pemasangan cukup 1 klik.
-const CHROME_STORE_URL: &str = "";
-const EDGE_STORE_URL: &str = "";
-
 const ZIP_NAME: &str = "SmartDownloadManager-Extension.zip";
 
 /// Tulis ulang file .zip ekstensi ke folder data (selalu dari berkas yang tertanam di aplikasi,
@@ -44,30 +40,10 @@ fn prepare_ext(core: &Core) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Hasil "store" bila halaman toko dibuka; selain itu path file .zip ekstensi yang harus ditarik ke browser.
-pub fn install(core: &Core, browser: &str) -> Result<String, String> {
-    let store = match browser {
-        "edge" => EDGE_STORE_URL,
-        "brave" | "chrome" => CHROME_STORE_URL,
-        _ => "",
-    };
-    let exe = match browser {
-        "edge" => "msedge",
-        "brave" => "brave",
-        _ => "chrome",
-    };
-    if !store.is_empty() {
-        sys::open_in_browser(exe, store);
-        return Ok("store".to_string());
-    }
+/// Buka halaman ekstensi Chrome dan tampilkan file .zip ekstensi di Explorer, siap ditarik ke halaman itu.
+pub fn open(core: &Core) -> Result<(), String> {
     let zip = prepare_ext(core)?;
-    let page = match browser {
-        "edge" => "edge://extensions",
-        "brave" => "brave://extensions",
-        _ => "chrome://extensions",
-    };
-    sys::open_in_browser(exe, page);
-    // file .zip ditampilkan di Explorer supaya bisa langsung ditarik ke halaman ekstensi
+    sys::open_in_browser("chrome", "chrome://extensions");
     sys::open_path(&zip, true);
-    Ok(zip.to_string_lossy().to_string())
+    Ok(())
 }

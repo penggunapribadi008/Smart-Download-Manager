@@ -1528,20 +1528,10 @@ pub fn open_settings() {
             w.set_tmp(dt.clone().into());
         }
     });
-    win.on_install_browser(|b| {
+    win.on_open_ext(|| {
         let Some(w) = swin() else { return };
-        match crate::ext::install(core(), &b) {
-            Ok(r) if r == "store" => w.set_ext_msg("Halaman ekstensi dibuka di browser. Klik Tambahkan, selesai.".into()),
-            Ok(r) => {
-                w.set_ext_msg(
-                    format!(
-                        "Halaman ekstensi browser dibuka dan file ekstensi ditampilkan di Explorer. Di halaman ekstensi: 1) nyalakan Mode pengembang (pojok kanan atas), 2) seret file SmartDownloadManager-Extension.zip dari Explorer ke halaman itu. Selesai. Lokasi file: {}",
-                        r
-                    )
-                    .into(),
-                );
-            }
-            Err(e) => w.set_ext_msg(e.into()),
+        if let Err(e) = crate::ext::open(core()) {
+            settings_alert(&w, "Ekstensi", &e);
         }
     });
     win.on_check_update(|| {

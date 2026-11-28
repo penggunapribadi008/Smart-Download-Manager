@@ -995,7 +995,6 @@ export component SettingsDialog inherits Window {
     in-out property <string> kbps;
     in-out property <int> unit-index: 1;
     in-out property <string> tmp;
-    in property <string> ext-msg;
     in property <string> version;
     in-out property <bool> autoupd: true;
     in property <string> upd-msg;
@@ -1007,7 +1006,7 @@ export component SettingsDialog inherits Window {
 
     callback pick-tmp();
     callback clear-tmp();
-    callback install-browser(string);
+    callback open-ext();
     callback check-update();
     callback save();
     callback cancel();
@@ -1086,16 +1085,8 @@ export component SettingsDialog inherits Window {
                         SRow {
                             title: "Pasang ekstensi browser";
                             desc: "Tarik file .zip ke ekstensi browser";
-                            DBtn { width: 76px; text: "Chrome"; clicked => { root.install-browser("chrome"); } }
-                            DBtn { width: 60px; text: "Edge"; clicked => { root.install-browser("edge"); } }
-                            DBtn { width: 66px; text: "Brave"; clicked => { root.install-browser("brave"); } }
+                            DBtn { width: 130px; text: "Buka Ekstensi"; clicked => { root.open-ext(); } }
                         }
-                    }
-                    if root.ext-msg != "" : Rectangle {
-                        border-radius: 4px;
-                        background: Th.side;
-                        min-height: ext-t.preferred-height + 24px;
-                        ext-t := Text { x: 12px; y: 12px; width: parent.width - 24px; text: root.ext-msg; color: Th.mute; font-size: 12px; wrap: word-wrap; }
                     }
                 }
                 if root.tab == 4 : VerticalLayout {

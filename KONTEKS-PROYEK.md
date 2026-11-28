@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.0. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.1. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -192,3 +192,5 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   4. .crx dibuang: `ext.rs` hanya menulis .zip, tombol "Tampilkan file .crx" dihapus; deskripsi "Tarik file .zip ke ekstensi browser". Berkas `extension-store/*.crx`, `extension-key.pem`, `tools/build_crx.py` boleh dihapus.
   5. File ganda: `Core::check_conflict` + dialog `DupOverlay` (common.slint) di NewDialog dan MediaDialog: Lewati / Timpa / Buat nama lain. `add`/`add_media` punya parameter `overwrite`; `Download.overwrite` membuat `media.rs` tidak menambah (1).
   6. Nama file di dashboard bisa digeser: drag di nama (atau Shift+roda / geser dua jari), `RowView` di main.slint.
+
+- 2026-11-29 (v1.5.1): Pengaturan > Browser: tombol Chrome/Edge/Brave diganti satu tombol "Buka Ekstensi" (`ext::open`: buka chrome://extensions + tampilkan .zip di Explorer); teks panjang di bawahnya dihapus (`ext-msg`, `install-browser` dibuang). Nama file panjang di dashboard digeser dengan drag/Shift+roda (dibuat di 1.5.0).

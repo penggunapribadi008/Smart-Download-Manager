@@ -18,7 +18,7 @@ Lokal (opsional, butuh Rust stable): `cargo check` atau `cargo run`.
 
 ## Memasang ekstensi browser (Chrome / Edge / Brave)
 
-Di aplikasi: **Pengaturan > Browser**, klik nama browser. Aplikasi menyiapkan ekstensi sebagai **satu file `.zip`**
+Di aplikasi: **Pengaturan > Browser**, klik **Buka Ekstensi**. Aplikasi menyiapkan ekstensi sebagai **satu file `.zip`**
 (`SmartDownloadManager-Extension.zip` di folder data), membuka halaman ekstensi browser, dan menampilkan file itu di Explorer.
 Di halaman ekstensi nyalakan **Mode pengembang** (pojok kanan atas), lalu **tarik file .zip itu ke halaman tersebut**.
 Pairing berjalan otomatis (tidak ada token yang perlu disalin). Setelah aplikasi diperbarui, ulangi langkah ini bila ekstensinya ikut berubah.
