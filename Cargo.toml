@@ -1,6 +1,6 @@
 [package]
 name = "sdm-native"
-version = "1.5.1"
+version = "1.5.3"
 description = "Smart Download Manager (native, tanpa WebView)"
 edition = "2021"
 

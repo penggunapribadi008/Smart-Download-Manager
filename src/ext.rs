@@ -14,8 +14,6 @@ fn ext_files() -> Vec<(&'static str, &'static [u8])> {
         ("sniff.js", &include_bytes!("../extensions/chromium/sniff.js")[..]),
         ("popup.html", &include_bytes!("../extensions/chromium/popup.html")[..]),
         ("popup.js", &include_bytes!("../extensions/chromium/popup.js")[..]),
-        ("options.html", &include_bytes!("../extensions/chromium/options.html")[..]),
-        ("options.js", &include_bytes!("../extensions/chromium/options.js")[..]),
         ("icon16.png", &include_bytes!("../extensions/chromium/icon16.png")[..]),
         ("icon48.png", &include_bytes!("../extensions/chromium/icon48.png")[..]),
         ("icon128.png", &include_bytes!("../extensions/chromium/icon128.png")[..]),
@@ -40,10 +38,13 @@ fn prepare_ext(core: &Core) -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// Buka halaman ekstensi Chrome dan tampilkan file .zip ekstensi di Explorer, siap ditarik ke halaman itu.
+/// Buka halaman ekstensi browser bawaan dan tampilkan file .zip ekstensi di Explorer, siap ditarik ke halaman itu.
 pub fn open(core: &Core) -> Result<(), String> {
     let zip = prepare_ext(core)?;
-    sys::open_in_browser("chrome", "chrome://extensions");
+    // halaman ekstensi dibuka hanya di browser bawaan yang dikenal (Chrome/Brave/Edge); selain itu cukup file .zip-nya
+    if let Some((kind, exe)) = sys::default_browser() {
+        sys::launch_browser(&exe, &format!("{}://extensions", kind));
+    }
     sys::open_path(&zip, true);
     Ok(())
 }

@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.1. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.3. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -194,3 +194,7 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
   6. Nama file di dashboard bisa digeser: drag di nama (atau Shift+roda / geser dua jari), `RowView` di main.slint.
 
 - 2026-11-29 (v1.5.1): Pengaturan > Browser: tombol Chrome/Edge/Brave diganti satu tombol "Buka Ekstensi" (`ext::open`: buka chrome://extensions + tampilkan .zip di Explorer); teks panjang di bawahnya dihapus (`ext-msg`, `install-browser` dibuang). Nama file panjang di dashboard digeser dengan drag/Shift+roda (dibuat di 1.5.0).
+
+- 2026-11-29 (v1.5.2): (1) "Buka Ekstensi" tidak lagi memakai `cmd start chrome` (error "Windows cannot find 'chrome'" bila Chrome tidak ada); kini `sys::default_browser()` membaca browser bawaan dari registri (Chrome/Brave/Edge) dan menjalankan exe-nya langsung; browser lain: hanya .zip ditampilkan di Explorer. (2) Tabel utama: kolom Progress + badge Status digabung jadi satu `StatusRing` (main.slint): cincin biru = berjalan, kuning = jeda, abu = antrian, persen di tengah; selesai = lingkaran hijau + centang; gagal = lingkaran merah + X. Sort "Progress" (key 3) tidak ada lagi di header. (3) Lebar kolom Nama File bisa diseret di pegangan kanan header (klik ganda = otomatis); `name-w` hanya di memori (belum disimpan ke pengaturan).
+
+- 2026-11-29 (v1.5.3): popup ekstensi didesain ulang (kartu + saklar, titik status, ikut tema terang/gelap); teks: "Unduh menggunakan Smart Download Manager" dan "Tombol Unduh Video". Halaman Opsi lanjutan (options.html/js) dan `options_page` dihapus; `ext.rs` tidak lagi menyertakannya.

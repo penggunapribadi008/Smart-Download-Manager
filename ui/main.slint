@@ -167,8 +167,70 @@ component SortHead inherits Rectangle {
     }
 }
 
+component StatusRing inherits Rectangle {
+    in property <string> status;
+    in property <float> pct;
+    in property <string> text;
+    width: 36px;
+    height: 36px;
+    property <color> col: root.status == "paused" ? #eab308 : (root.status == "running" ? #3b82f6 : Th.mute);
+    property <angle> a: clamp(root.pct, 0.004, 0.996) * 360deg;
+
+    // selesai: lingkaran hijau + centang
+    if root.status == "done" : Rectangle {
+        border-radius: 18px;
+        background: #16a34a;
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 36;
+            viewbox-height: 36;
+            commands: "M 10.5 18.5 L 16 24 L 26 12";
+            stroke: #ffffff;
+            stroke-width: 3px;
+        }
+    }
+    // gagal: lingkaran merah + X
+    if root.status == "error" : Rectangle {
+        border-radius: 18px;
+        background: #ef4444;
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 36;
+            viewbox-height: 36;
+            commands: "M 12 12 L 24 24 M 24 12 L 12 24";
+            stroke: #ffffff;
+            stroke-width: 3px;
+        }
+    }
+    // berjalan (biru), jeda (kuning), antrian (abu): cincin + persen di tengah
+    if root.status != "done" && root.status != "error" : Rectangle {
+        Rectangle { border-radius: 18px; border-width: 3px; border-color: Th.line; }
+        Path {
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: 36;
+            viewbox-height: 36;
+            stroke: root.col;
+            stroke-width: 3px;
+            PathMoveTo { x: 18; y: 2.5; }
+            PathArcTo {
+                x: 18 + 15.5 * sin(root.a);
+                y: 18 - 15.5 * cos(root.a);
+                radius-x: 15.5;
+                radius-y: 15.5;
+                large-arc: root.a > 180deg;
+                sweep: true;
+            }
+        }
+        Text { text: root.text; color: Th.text; font-size: 9.5px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
+
 component RowView inherits Rectangle {
     in property <RowData> d;
+    in property <length> name-w: 0px; // 0 = lebar otomatis
     callback row-clicked(bool, bool);
     callback row-double-clicked();
     callback quick();
@@ -199,8 +261,9 @@ component RowView inherits Rectangle {
         spacing: 10px;
         // nama file
         HorizontalLayout {
-            horizontal-stretch: 1;
-            min-width: 120px;
+            horizontal-stretch: root.name-w > 0px ? 0 : 1;
+            min-width: root.name-w > 0px ? root.name-w : 120px;
+            max-width: root.name-w > 0px ? root.name-w : 100000px;
             spacing: 12px;
             Rectangle {
                 width: 22px;
@@ -265,50 +328,15 @@ component RowView inherits Rectangle {
                 }
             }
         }
+        if root.name-w > 0px : Rectangle { horizontal-stretch: 1; }
         Text { width: 64px; text: d.ftype; color: Th.mute; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
         Text { width: 84px; text: d.size; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
-        // progress
-        HorizontalLayout {
-            width: 170px;
-            spacing: 8px;
-            Rectangle {
-                horizontal-stretch: 1;
-                Rectangle {
-                    height: 5px;
-                    y: (parent.height - self.height) / 2;
-                    border-radius: 2px;
-                    background: Th.line;
-                    Rectangle {
-                        x: 0px;
-                        width: parent.width * clamp(d.pct, 0.0, 1.0);
-                        border-radius: 2px;
-                        background: d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "done" ? Th.ok : Th.acc));
-                    }
-                }
-            }
-            Text { width: 36px; text: d.pct-text; color: Th.text; font-size: 12px; vertical-alignment: center; horizontal-alignment: right; }
+        // status: cincin progres / centang / X
+        Rectangle {
+            width: 64px;
+            StatusRing { x: 0px; y: (parent.height - self.height) / 2; status: d.status; pct: d.pct; text: d.pct-text; }
         }
         Text { width: 108px; text: d.date; color: Th.mute; font-size: 12.5px; vertical-alignment: center; }
-        // status
-        Rectangle {
-            width: 92px;
-            Rectangle {
-                height: 20px;
-                width: min(parent.width, st.preferred-width + 16px);
-                x: 0px;
-                y: (parent.height - self.height) / 2;
-                border-radius: 3px;
-                background: d.status == "done" ? #12a15022 : (d.status == "error" ? #d92d2022 : (d.status == "paused" ? #d9770622 : (d.status == "running" ? Th.line : Th.side)));
-                st := Text {
-                    text: d.status-text;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    font-size: 11.5px;
-                    font-weight: 600;
-                    color: d.status == "done" ? Th.ok : (d.status == "error" ? Th.err : (d.status == "paused" ? Th.warn : (d.status == "running" ? Th.text : Th.mute)));
-                }
-            }
-        }
         // aksi
         HorizontalLayout {
             width: 76px;
@@ -375,6 +403,11 @@ export component MainWindow inherits Window {
     preferred-width: 1180px;
     preferred-height: 760px;
     background: Th.bg;
+
+    // lebar kolom Nama File (0 = otomatis); geser pegangan di kepala tabel, klik ganda = kembali otomatis
+    in-out property <length> name-w: 0px;
+    property <length> name-base: 0px;
+    property <length> drag-x0: 0px;
 
     in property <[NavData]> nav-lib;
     in property <[NavData]> nav-kind;
@@ -588,12 +621,35 @@ export component MainWindow inherits Window {
                         padding-left: 12px;
                         padding-right: 8px;
                         spacing: 10px;
-                        SortHead { horizontal-stretch: 1; text: "Nama File"; active: root.sort-key == 1; asc: root.sort-asc; clicked => { root.sort-clicked(1); } }
+                        Rectangle {
+                            horizontal-stretch: root.name-w > 0px ? 0 : 1;
+                            min-width: root.name-w > 0px ? root.name-w : 120px;
+                            max-width: root.name-w > 0px ? root.name-w : 100000px;
+                            SortHead { x: 0px; width: parent.width - 8px; height: parent.height; text: "Nama File"; active: root.sort-key == 1; asc: root.sort-asc; clicked => { root.sort-clicked(1); } }
+                            Rectangle { x: parent.width - 4px; y: (parent.height - self.height) / 2; width: 1px; height: 16px; background: Th.line; }
+                            TouchArea {
+                                x: parent.width - 8px;
+                                width: 8px;
+                                mouse-cursor: MouseCursor.col-resize;
+                                pointer-event(e) => {
+                                    if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                                        root.name-base = parent.width;
+                                        root.drag-x0 = self.absolute-position.x + self.mouse-x;
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed) {
+                                        root.name-w = min(max(120px, root.name-base + (self.absolute-position.x + self.mouse-x - root.drag-x0)), max(120px, lst.width - 500px));
+                                    }
+                                }
+                                double-clicked => { root.name-w = 0px; }
+                            }
+                        }
+                        if root.name-w > 0px : Rectangle { horizontal-stretch: 1; }
                         SortHead { width: 64px; text: "Type"; active: root.sort-key == 6; asc: root.sort-asc; clicked => { root.sort-clicked(6); } }
                         SortHead { width: 84px; text: "Ukuran"; active: root.sort-key == 2; asc: root.sort-asc; clicked => { root.sort-clicked(2); } }
-                        SortHead { width: 170px; text: "Progress"; active: root.sort-key == 3; asc: root.sort-asc; clicked => { root.sort-clicked(3); } }
+                        SortHead { width: 64px; text: "Status"; active: root.sort-key == 4; asc: root.sort-asc; clicked => { root.sort-clicked(4); } }
                         SortHead { width: 108px; text: "Tanggal"; active: root.sort-key == 5; asc: root.sort-asc; clicked => { root.sort-clicked(5); } }
-                        SortHead { width: 92px; text: "Status"; active: root.sort-key == 4; asc: root.sort-asc; clicked => { root.sort-clicked(4); } }
                         Rectangle { width: 76px; }
                     }
                     Rectangle { height: 1px; background: Th.line; }
@@ -609,6 +665,7 @@ export component MainWindow inherits Window {
                         lv := ListView {
                             for r[i] in root.rows : RowView {
                                 d: r;
+                                name-w: root.name-w;
                                 row-clicked(ctrl, shift) => { fs.focus(); root.row-clicked(i, ctrl, shift); }
                                 row-double-clicked => { root.row-double-clicked(i); }
                                 quick => { root.row-quick(i); }

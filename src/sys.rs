@@ -361,6 +361,53 @@ pub fn set_autostart(enable: bool) -> Result<(), String> {
     }
 }
 
+/// Browser bawaan Windows (hanya Chrome, Brave, Edge) beserta path exe-nya, bila terpasang di lokasi standar.
+/// Mengembalikan (jenis, path). Jenis dipakai untuk alamat halaman ekstensi (`chrome://`, `brave://`, `edge://`).
+pub fn default_browser() -> Option<(&'static str, std::path::PathBuf)> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        let out = std::process::Command::new("reg")
+            .args([
+                "query",
+                r"HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice",
+                "/v",
+                "ProgId",
+            ])
+            .creation_flags(0x0800_0000)
+            .output()
+            .ok()?;
+        let txt = String::from_utf8_lossy(&out.stdout).to_lowercase();
+        let (kind, rel) = if txt.contains("chromehtml") {
+            ("chrome", r"Google\Chrome\Application\chrome.exe")
+        } else if txt.contains("bravehtml") {
+            ("brave", r"BraveSoftware\Brave-Browser\Application\brave.exe")
+        } else if txt.contains("msedgehtm") {
+            ("edge", r"Microsoft\Edge\Application\msedge.exe")
+        } else {
+            return None;
+        };
+        for var in ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"] {
+            if let Ok(root) = std::env::var(var) {
+                let p = std::path::Path::new(&root).join(rel);
+                if p.exists() {
+                    return Some((kind, p));
+                }
+            }
+        }
+        None
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        None
+    }
+}
+
+/// Jalankan file exe browser (path lengkap) dengan sebuah alamat. Gagal = diam saja.
+pub fn launch_browser(exe: &std::path::Path, url: &str) {
+    let _ = std::process::Command::new(exe).arg(url).spawn();
+}
+
 pub fn open_in_browser(exe: &str, url: &str) {
     #[cfg(target_os = "windows")]
     {

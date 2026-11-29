@@ -6,14 +6,14 @@ chrome.storage.local.get({ port: 38597, token: '', intercept: true, videoButton:
   }
   on.checked = c.intercept;
   vb.checked = c.videoButton;
-  const st = document.getElementById('st');
+  const st = document.getElementById('stt'), dot = document.getElementById('dot');
+  const show = (t, k) => { st.textContent = t; dot.className = k; };
   try {
     const r = await fetch(`http://127.0.0.1:${c.port}/ping`);
-    st.textContent = r.ok ? (c.token ? 'Aplikasi terhubung.' : 'Aplikasi aktif, tapi belum terhubung. Buka ulang popup ini.') : 'Aplikasi tidak merespons.';
+    if (r.ok) { c.token ? show('Aplikasi terhubung', 'ok') : show('Aplikasi aktif, belum terhubung. Buka ulang popup ini.', 'warn'); } else { show('Aplikasi tidak merespons', 'bad'); }
   } catch (e) {
-    st.textContent = 'Aplikasi tidak berjalan.';
+    show('Aplikasi tidak berjalan', 'bad');
   }
 });
 on.onchange = () => chrome.storage.local.set({ intercept: on.checked });
 vb.onchange = () => chrome.storage.local.set({ videoButton: vb.checked });
-document.getElementById('opt').onclick = () => chrome.runtime.openOptionsPage();
