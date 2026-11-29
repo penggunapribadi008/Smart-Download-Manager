@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html class="dark" lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Download Manager — Unduh Lebih Cepat untuk Windows</title>
+<meta name="description" content="Download manager ringan untuk Windows dengan multi-koneksi, resume, unduh video, dan integrasi browser.">
+<link rel="icon" href="logo.png">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<script src="https://cdn.tailwindcss.com"></script>
+<script>tailwind.config={darkMode:"class",theme:{extend:{fontFamily:{sans:["Inter","sans-serif"],mono:["JetBrains Mono","monospace"]}}}};</script>
+<style>
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+::-webkit-scrollbar{display:none}
+details>summary{list-style:none}details>summary::-webkit-details-marker{display:none}
+details[open] .chev{transform:rotate(180deg)}
+</style>
+</head>
+<body class="bg-[#0C0D0E] font-sans text-[#F3F4F6] antialiased selection:bg-[#3B82F6]/30">
+
+<!-- NAVBAR -->
+<header class="fixed top-0 w-full z-50 bg-[#0C0D0E]/85 backdrop-blur-md border-b border-[#2A2B32]">
+  <div class="h-16 max-w-[1200px] mx-auto px-8 flex items-center justify-between">
+    <a href="#" class="flex items-center gap-3">
+      <img src="logo.png" alt="Smart Download Manager" class="h-8 w-8 rounded-lg">
+      <span class="text-[18px] font-semibold text-white tracking-tight">Smart Download Manager</span>
+    </a>
+    <nav class="flex items-center gap-8 text-[14px] font-medium text-[#9CA3AF]">
+      <a class="hover:text-white transition-colors" href="#fitur">Fitur</a>
+      <a class="hover:text-white transition-colors" href="#cara-kerja">Cara Kerja</a>
+      <a class="hover:text-white transition-colors" href="#unduh">Unduh</a>
+      <a class="hover:text-white transition-colors" href="#faq">FAQ</a>
+    </nav>
+    <a class="dl-btn inline-flex items-center gap-2 bg-white hover:bg-[#e5e7eb] text-[#09090b] text-[13px] font-semibold px-4 py-2 rounded-lg transition-all" href="https://github.com/penggunapribadi008/Smart-Download-Manager/releases/latest/download/SmartDownloadManager-Setup.exe">
+      <span class="material-symbols-outlined text-[18px]">download</span><span>Unduh untuk Windows</span>
+    </a>
+  </div>
+</header>
+
+<main class="pt-16">
+<!-- HERO -->
+<section class="relative max-w-[1200px] mx-auto px-8 pt-20 pb-28 overflow-hidden">
+  <div class="absolute left-1/2 -translate-x-1/2 top-0 -z-10 w-[800px] h-[450px] bg-[#3B82F6]/10 rounded-full blur-[120px]"></div>
+  <div class="absolute left-1/2 -translate-x-1/2 top-48 -z-10 w-[500px] h-[250px] bg-[#10B981]/5 rounded-full blur-[100px]"></div>
+  <div class="flex flex-col items-center text-center max-w-3xl mx-auto">
+    <div class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#18191D] border border-[#2A2B32] text-[#60A5FA] font-mono text-[12px] mb-6">
+      <span class="w-2 h-2 rounded-full bg-[#10B981] shadow-[0_0_8px_rgba(16,185,129,0.7)]"></span>
+      <span>Versi terbaru <span data-ver>—</span> untuk Windows</span>
+    </div>
+    <h1 class="text-[56px] font-bold tracking-tight text-white leading-[1.12]">Unduh <span class="text-[#3B82F6] drop-shadow-[0_0_20px_rgba(59,130,246,0.35)]">lebih cepat</span>.<br>Simpan video dari mana saja.</h1>
+    <p class="text-[18px] text-[#9CA3AF] leading-relaxed max-w-[600px] mt-5">Download manager ringan untuk Windows dengan multi-koneksi, resume, dan integrasi browser.</p>
+    <div class="mt-8">
+      <a class="dl-btn inline-flex items-center gap-2.5 bg-white hover:bg-[#e5e7eb] text-[#09090b] text-[15px] font-semibold px-6 py-3.5 rounded-xl transition-all shadow-sm hover:-translate-y-0.5" href="https://github.com/penggunapribadi008/Smart-Download-Manager/releases/latest/download/SmartDownloadManager-Setup.exe">
+        <span class="material-symbols-outlined text-[20px]">desktop_windows</span><span>Unduh untuk Windows</span><span class="text-[12px] text-[#52525b] font-mono font-normal" data-size></span>
+      </a>
+    </div>
+    <div class="flex items-center justify-center gap-x-6 mt-8 text-[#9CA3AF] font-mono text-[12px]">
+      <div class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[#10B981] text-[16px]">check_circle</span>Tanpa iklan</div>
+      <div class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[#10B981] text-[16px]">check_circle</span>Tanpa akun</div>
+      <div class="flex items-center gap-1.5"><span class="material-symbols-outlined text-[#10B981] text-[16px]">check_circle</span>Ringan, satu installer</div>
+    </div>
+  </div>
+
+  <!-- APP MOCKUP (meniru tampilan aplikasi) -->
+  <div class="mt-14 max-w-[1000px] mx-auto">
+    <div class="rounded-2xl bg-[#121212] border border-[#2A2B32] shadow-[0_25px_60px_-15px_rgba(0,0,0,0.7)] overflow-hidden text-[12px]">
+      <div class="bg-black px-4 py-2 flex items-center justify-between text-[#d4d4d4]">
+        <div class="flex items-center gap-2"><img src="logo.png" class="w-4 h-4" alt=""><span>Smart Download Manager</span></div>
+        <div class="flex items-center gap-5 text-[#9CA3AF]"><span class="material-symbols-outlined text-[16px]">remove</span><span class="material-symbols-outlined text-[14px]">crop_square</span><span class="material-symbols-outlined text-[16px]">close</span></div>
+      </div>
+      <div class="flex h-[430px]">
+        <!-- sidebar -->
+        <aside class="w-[190px] shrink-0 border-r border-[#26272b] bg-[#121212] px-3 py-4 text-[#bdbdbd]">
+          <div class="text-[10px] tracking-wider text-[#777] px-2 mb-2">PUSAT</div>
+          <div class="flex items-center justify-between px-2 py-2 rounded-lg bg-[#232326] text-white"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">home</span>Semua</span><span class="text-[10px] bg-[#2f3034] px-1.5 rounded">8</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">play_arrow</span>Berjalan</span><span class="text-[10px] bg-[#222] px-1.5 rounded">2</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">check</span>Selesai</span><span class="text-[10px] bg-[#222] px-1.5 rounded">5</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">schedule</span>Antrian</span><span class="text-[10px] bg-[#222] px-1.5 rounded">1</span></div>
+          <div class="h-px bg-[#26272b] my-3"></div>
+          <div class="text-[10px] tracking-wider text-[#777] px-2 mb-2">KATEGORI</div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">inventory_2</span>Compressed</span><span class="text-[10px] bg-[#222] px-1.5 rounded">2</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">grid_view</span>Program</span><span class="text-[10px] bg-[#222] px-1.5 rounded">2</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">smart_display</span>Video</span><span class="text-[10px] bg-[#222] px-1.5 rounded">3</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">music_note</span>Music</span><span class="text-[10px] bg-[#222] px-1.5 rounded">1</span></div>
+          <div class="flex items-center justify-between px-2 py-2"><span class="flex items-center gap-2"><span class="material-symbols-outlined text-[16px]">description</span>Document</span><span class="text-[10px] bg-[#222] px-1.5 rounded">1</span></div>
+        </aside>
+        <!-- list -->
+        <div class="flex-1 flex flex-col min-w-0">
+          <div class="flex items-center justify-between px-6 pt-5 pb-3">
+            <div class="flex items-center gap-3"><span class="text-[18px] font-bold text-white">Semua Unduhan</span><span class="text-[11px] text-[#9a9a9a] bg-[#1d1d1f] border border-[#2a2a2d] px-2 py-1 rounded-md">8 file</span></div>
+            <div class="flex items-center gap-2 text-[#bbb]">
+              <span class="material-symbols-outlined text-[18px] bg-white text-black rounded-md p-1">add</span>
+              <span class="material-symbols-outlined text-[18px] p-1 text-[#555]">play_arrow</span>
+              <span class="material-symbols-outlined text-[18px] p-1 text-[#555]">pause</span>
+              <span class="material-symbols-outlined text-[18px] p-1">delete</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 px-6 pb-2 text-[11px] font-semibold text-[#8a8a8a] border-b border-[#26272b]">
+            <span>Nama File</span><span>Type</span><span>Ukuran</span><span>Status</span><span>Tanggal</span>
+          </div>
+          <div class="px-3 py-1 space-y-0.5">
+            <!-- running -->
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg bg-[#1d1d20]">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#a78bfa] text-[22px]">smart_display</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Kelas-Online-Sesi-4.mp4</div><div class="text-[11px] text-[#8a8a8a] truncate">cdn.contoh.com · Video</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">MP4</span><span class="text-[#8a8a8a]">1,2 GB</span>
+              <svg width="26" height="26" viewBox="0 0 36 36" class="-rotate-90"><circle cx="18" cy="18" r="15.5" fill="none" stroke="#2f3034" stroke-width="3"/><circle cx="18" cy="18" r="15.5" fill="none" stroke="#3b82f6" stroke-width="3" pathLength="100" stroke-dasharray="64 100" stroke-linecap="round"/></svg>
+              <span class="text-[#8a8a8a]">29 Nov 2026</span>
+            </div>
+            <!-- running 2 -->
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#f59e0b] text-[22px]">inventory_2</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Foto-Liburan-2026.zip</div><div class="text-[11px] text-[#8a8a8a] truncate">files.contoh.com · Compressed</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">ZIP</span><span class="text-[#8a8a8a]">640 MB</span>
+              <svg width="26" height="26" viewBox="0 0 36 36" class="-rotate-90"><circle cx="18" cy="18" r="15.5" fill="none" stroke="#2f3034" stroke-width="3"/><circle cx="18" cy="18" r="15.5" fill="none" stroke="#3b82f6" stroke-width="3" pathLength="100" stroke-dasharray="31 100" stroke-linecap="round"/></svg>
+              <span class="text-[#8a8a8a]">29 Nov 2026</span>
+            </div>
+            <!-- paused -->
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#60a5fa] text-[22px]">grid_view</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Installer-Aplikasi-Editor.exe</div><div class="text-[11px] text-[#8a8a8a] truncate">unduh.contoh.id · Program</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">EXE</span><span class="text-[#8a8a8a]">584 MB</span>
+              <svg width="26" height="26" viewBox="0 0 36 36" class="-rotate-90"><circle cx="18" cy="18" r="15.5" fill="none" stroke="#2f3034" stroke-width="3"/><circle cx="18" cy="18" r="15.5" fill="none" stroke="#eab308" stroke-width="3" pathLength="100" stroke-dasharray="42 100" stroke-linecap="round"/></svg>
+              <span class="text-[#8a8a8a]">28 Nov 2026</span>
+            </div>
+            <!-- done -->
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#34d399] text-[22px]">description</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Laporan-Keuangan-2026.pdf</div><div class="text-[11px] text-[#8a8a8a] truncate">arsip.contoh.id · Document</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">PDF</span><span class="text-[#8a8a8a]">278 KB</span>
+              <span class="w-[26px] h-[26px] rounded-full bg-[#16a34a] flex items-center justify-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>
+              <span class="text-[#8a8a8a]">27 Nov 2026</span>
+            </div>
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#f472b6] text-[22px]">music_note</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Podcast-Episode-12.mp3</div><div class="text-[11px] text-[#8a8a8a] truncate">podcast.contoh.com · Music</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">MP3</span><span class="text-[#8a8a8a]">48 MB</span>
+              <span class="w-[26px] h-[26px] rounded-full bg-[#16a34a] flex items-center justify-center"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg></span>
+              <span class="text-[#8a8a8a]">27 Nov 2026</span>
+            </div>
+            <!-- failed -->
+            <div class="grid grid-cols-[1fr_64px_84px_56px_90px] gap-3 items-center px-3 py-2.5 rounded-lg">
+              <div class="flex items-center gap-3 min-w-0"><span class="material-symbols-outlined text-[#f59e0b] text-[22px]">inventory_2</span><div class="min-w-0"><div class="text-white font-semibold text-[13px] truncate">Dataset-Penelitian-Lengkap.zip</div><div class="text-[11px] text-[#8a8a8a] truncate">data.contoh.org · Compressed</div></div></div>
+              <span class="text-[#8a8a8a] font-semibold">ZIP</span><span class="text-[#8a8a8a]">2,4 GB</span>
+              <span class="w-[26px] h-[26px] rounded-full bg-[#ef4444] flex items-center justify-center"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></span>
+              <span class="text-[#8a8a8a]">26 Nov 2026</span>
+            </div>
+          </div>
+          <div class="mt-auto border-t border-[#26272b] bg-[#181818] px-5 py-2 text-[11px] flex items-center gap-2 text-[#9a9a9a]"><span class="material-symbols-outlined text-[14px]">download</span><span class="text-white font-semibold">18,4 MB/s</span><span>·</span><span>2 unduhan aktif</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FITUR -->
+<section id="fitur" class="py-24 bg-[#111215] border-y border-[#2A2B32]">
+  <div class="max-w-[1200px] mx-auto px-8">
+    <div class="text-center max-w-2xl mx-auto mb-16">
+      <span class="font-mono text-[12px] font-semibold text-[#60A5FA] tracking-widest">KEMAMPUAN UTAMA</span>
+      <h2 class="text-[36px] font-bold text-white tracking-tight mt-2">Dibuat untuk kecepatan dan kontrol penuh</h2>
+      <p class="text-[16px] text-[#9CA3AF] mt-3">Semua yang kamu butuhkan untuk mengunduh file, video, dan audio dalam satu aplikasi ringan.</p>
+    </div>
+    <div class="grid grid-cols-6 gap-6">
+      <div class="col-span-4 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#3B82F6]/50 transition-all flex flex-col justify-between">
+        <div><div class="w-12 h-12 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#60A5FA] text-[24px]">hub</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Multi-koneksi</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed max-w-xl">Satu file dipecah menjadi beberapa bagian yang diunduh bersamaan, sehingga koneksi internetmu terpakai maksimal.</p></div>
+        <div class="mt-6 pt-4 border-t border-[#2A2B32] flex justify-between text-[12px] font-mono text-[#6B7280]"><span>Bawaan 8 koneksi</span><span class="text-[#60A5FA] font-semibold">Bisa diatur hingga 32</span></div>
+      </div>
+      <div class="col-span-2 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#10B981]/50 transition-all">
+        <div class="w-12 h-12 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#34D399] text-[24px]">replay_circle_filled</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Resume</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed">Unduhan yang terhenti karena koneksi putus bisa dilanjutkan, tanpa mengulang dari awal.</p>
+      </div>
+      <div class="col-span-2 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#F59E0B]/50 transition-all">
+        <div class="w-12 h-12 rounded-xl bg-[#F59E0B]/15 border border-[#F59E0B]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#FBBF24] text-[24px]">video_library</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Unduh video &amp; audio</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed">Simpan video sebagai MP4 atau ambil audionya sebagai MP3, dengan pilihan kualitas.</p>
+      </div>
+      <div class="col-span-4 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#3B82F6]/50 transition-all flex flex-col justify-between">
+        <div><div class="w-12 h-12 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#60A5FA] text-[24px]">extension</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Ekstensi browser</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed max-w-xl">Unduhan dari browser otomatis ditangkap dan dikirim ke aplikasi. Saat mouse di atas video, muncul tombol Unduh seperti IDM.</p></div>
+        <div class="mt-6 flex gap-2 font-mono text-[12px] text-[#9CA3AF]"><span class="px-2.5 py-1 rounded bg-[#111215] border border-[#2A2B32]">Chrome</span><span class="px-2.5 py-1 rounded bg-[#111215] border border-[#2A2B32]">Edge</span><span class="px-2.5 py-1 rounded bg-[#111215] border border-[#2A2B32]">Brave</span></div>
+      </div>
+      <div class="col-span-3 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#10B981]/50 transition-all">
+        <div class="w-12 h-12 rounded-xl bg-[#10B981]/15 border border-[#10B981]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#34D399] text-[24px]">folder_copy</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Kategori &amp; antrian</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed">File dikelompokkan otomatis (Compressed, Program, Video, Music, Document). Atur antrian dan batas kecepatan sesuka hati.</p>
+      </div>
+      <div class="col-span-3 p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32] hover:border-[#3B82F6]/50 transition-all">
+        <div class="w-12 h-12 rounded-xl bg-[#3B82F6]/15 border border-[#3B82F6]/30 flex items-center justify-center mb-5"><span class="material-symbols-outlined text-[#60A5FA] text-[24px]">security_update_good</span></div>
+        <h3 class="text-[20px] font-semibold text-white mb-2">Update otomatis</h3>
+        <p class="text-[15px] text-[#9CA3AF] leading-relaxed">Aplikasi memberi tahu saat ada versi baru. Kamu yang memutuskan: Abaikan, Ingatkan nanti, atau langsung Update.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- CARA KERJA -->
+<section id="cara-kerja" class="py-24">
+  <div class="max-w-[1200px] mx-auto px-8">
+    <div class="text-center max-w-2xl mx-auto mb-14">
+      <span class="font-mono text-[12px] font-semibold text-[#60A5FA] tracking-widest">ALUR KERJA</span>
+      <h2 class="text-[36px] font-bold text-white tracking-tight mt-2">Hanya 3 langkah mudah</h2>
+      <p class="text-[16px] text-[#9CA3AF] mt-3">Siap dipakai dalam hitungan menit, tanpa daftar akun.</p>
+    </div>
+    <div class="grid grid-cols-3 gap-6">
+      <div class="p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32]"><div class="flex justify-between mb-5"><span class="font-mono text-[#60A5FA] font-semibold">01</span><span class="material-symbols-outlined text-[#6B7280]">download_for_offline</span></div><h3 class="text-[20px] font-semibold text-white mb-2">Pasang aplikasi</h3><p class="text-[15px] text-[#9CA3AF] leading-relaxed">Unduh installer, jalankan, selesai. Cocok untuk Windows 10 dan 11.</p></div>
+      <div class="p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32]"><div class="flex justify-between mb-5"><span class="font-mono text-[#60A5FA] font-semibold">02</span><span class="material-symbols-outlined text-[#6B7280]">extension</span></div><h3 class="text-[20px] font-semibold text-white mb-2">Pasang ekstensi browser</h3><p class="text-[15px] text-[#9CA3AF] leading-relaxed">Di aplikasi, buka Pengaturan &gt; Browser &gt; Buka Ekstensi, lalu tarik file .zip ke halaman ekstensi browser.</p></div>
+      <div class="p-7 rounded-2xl bg-[#18191D] border border-[#2A2B32]"><div class="flex justify-between mb-5"><span class="font-mono text-[#60A5FA] font-semibold">03</span><span class="material-symbols-outlined text-[#6B7280]">rocket_launch</span></div><h3 class="text-[20px] font-semibold text-white mb-2">Klik unduh</h3><p class="text-[15px] text-[#9CA3AF] leading-relaxed">Unduh file apa pun, atau simpan video lewat tombol yang muncul di atas pemutar.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- UNDUH -->
+<section id="unduh" class="pb-24">
+  <div class="max-w-[1000px] mx-auto px-8">
+    <div class="relative overflow-hidden rounded-3xl bg-[#111215] border border-[#2A2B32] px-10 py-16 text-center">
+      <div class="absolute left-1/2 -translate-x-1/2 -top-24 w-[500px] h-[250px] bg-[#3B82F6]/10 rounded-full blur-[100px]"></div>
+      <div class="relative">
+        <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#18191D] border border-[#2A2B32] text-[#60A5FA] font-mono text-[12px] mb-5"><span class="material-symbols-outlined text-[14px]">desktop_windows</span>Rilis terbaru: <span data-ver>—</span></div>
+        <h2 class="text-[36px] font-bold text-white tracking-tight">Mulai mengunduh sekarang</h2>
+        <p class="text-[16px] text-[#9CA3AF] mt-3 max-w-xl mx-auto">Untuk Windows 10 dan Windows 11. Tanpa pendaftaran akun.</p>
+        <div class="mt-8">
+          <a class="dl-btn inline-flex items-center gap-3 bg-white hover:bg-[#e5e7eb] text-[#09090b] text-[16px] font-semibold px-8 py-4 rounded-xl transition-all hover:-translate-y-0.5" href="https://github.com/penggunapribadi008/Smart-Download-Manager/releases/latest/download/SmartDownloadManager-Setup.exe">
+            <span class="material-symbols-outlined text-[22px]">download</span><span>Unduh Installer</span><span class="text-[12px] text-[#52525b] font-mono font-normal">(<span data-ver>—</span>) <span data-size></span></span>
+          </a>
+        </div>
+        <p class="mt-6 text-[13px] text-[#6B7280] font-mono">✓ Tanpa iklan • Tanpa akun • Pembaruan otomatis</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- FAQ -->
+<section id="faq" class="py-24 bg-[#111215] border-t border-[#2A2B32]">
+  <div class="max-w-[800px] mx-auto px-8">
+    <div class="text-center mb-12"><span class="font-mono text-[12px] font-semibold text-[#60A5FA] tracking-widest">PERTANYAAN UMUM</span><h2 class="text-[36px] font-bold text-white tracking-tight mt-2">Pertanyaan yang sering diajukan</h2></div>
+    <div class="space-y-3">
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Apakah perlu membuat akun?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Tidak. Pasang aplikasinya dan langsung pakai. Tidak ada pendaftaran maupun login.</div></details>
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Browser apa saja yang didukung ekstensinya?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Google Chrome, Microsoft Edge, dan Brave. Jika aplikasi sedang tidak berjalan, browser mengunduh seperti biasa.</div></details>
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Apakah unduhan bisa dilanjutkan (resume)?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Bisa, selama server file mendukung unduhan sebagian. Unduhan yang terputus dilanjutkan dari bagian terakhir, bukan dari nol.</div></details>
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Bagaimana cara memasang ekstensi browser?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Di aplikasi, buka Pengaturan &gt; Browser dan klik Buka Ekstensi. Nyalakan Mode pengembang di halaman ekstensi browser, lalu tarik file .zip yang ditampilkan ke halaman itu.</div></details>
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Video dari situs apa saja yang bisa diunduh?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Banyak situs video didukung, termasuk YouTube. Beberapa situs yang melindungi videonya mungkin tidak bisa diunduh.</div></details>
+      <details class="group rounded-xl bg-[#18191D] border border-[#2A2B32]"><summary class="flex items-center justify-between gap-4 px-6 py-5 cursor-pointer text-[15px] font-semibold text-white"><span>Bagaimana cara aplikasi diperbarui?</span><span class="chev material-symbols-outlined text-[#9CA3AF] transition-transform">expand_more</span></summary><div class="px-6 pb-5 text-[14px] text-[#9CA3AF] leading-relaxed">Saat dashboard dibuka, aplikasi memeriksa versi baru dan menanyakan dulu: Abaikan, Ingatkan nanti, atau Update. Pembaruan otomatis tidak jalan selama aplikasi hanya berada di tray.</div></details>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer class="border-t border-[#2A2B32] bg-[#0C0D0E]">
+  <div class="max-w-[1200px] mx-auto px-8 py-10 flex items-center justify-between">
+    <div class="flex items-center gap-3"><img src="logo.png" class="h-7 w-7 rounded-md" alt=""><div><div class="text-[14px] font-semibold text-white">Smart Download Manager</div><div class="text-[12px] text-[#6B7280]">© 2026 Smart Download Manager</div></div></div>
+    <nav class="flex gap-6 text-[13px] text-[#9CA3AF]"><a class="hover:text-white" href="#fitur">Fitur</a><a class="hover:text-white" href="#cara-kerja">Cara Kerja</a><a class="hover:text-white" href="#unduh">Unduh</a><a class="hover:text-white" href="#faq">FAQ</a></nav>
+  </div>
+</footer>
+
+<script>
+// Semua tombol Unduh langsung mengunduh installer rilis terbaru (termasuk pra-rilis). Tidak membuka halaman lain.
+(function () {
+  var REPO = 'penggunapribadi008/Smart-Download-Manager', ASSET = 'SmartDownloadManager-Setup.exe';
+  function ver(t) {
+    var m = /^v?(\d+)\.(\d+)(?:\.(\d+))?(?:-build(\d+))?/i.exec(t || '');
+    return m ? [+m[1], +m[2], +(m[3] || 0), +(m[4] || 0)] : null;
+  }
+  function newer(a, b) { for (var i = 0; i < 4; i++) { if (a[i] !== b[i]) return a[i] > b[i]; } return false; }
+  fetch('https://api.github.com/repos/' + REPO + '/releases?per_page=20', { headers: { Accept: 'application/vnd.github+json' } })
+    .then(function (r) { return r.ok ? r.json() : Promise.reject(); })
+    .then(function (list) {
+      var best = null;
+      list.forEach(function (r) {
+        if (r.draft) return;
+        var v = ver(r.tag_name); if (!v) return;
+        var a = (r.assets || []).filter(function (x) { return x.name === ASSET; })[0];
+        if (!a) return;
+        if (!best || newer(v, best.v)) best = { v: v, tag: r.tag_name, a: a };
+      });
+      if (!best) return;
+      var label = 'v' + best.v[0] + '.' + best.v[1] + '.' + best.v[2];
+      var mb = (best.a.size / 1048576).toFixed(1).replace('.', ',') + ' MB';
+      document.querySelectorAll('.dl-btn').forEach(function (el) { el.href = best.a.browser_download_url; });
+      document.querySelectorAll('[data-ver]').forEach(function (el) { el.textContent = label; });
+      document.querySelectorAll('[data-size]').forEach(function (el) { el.textContent = '(' + mb + ')'; });
+    })
+    .catch(function () { /* gagal membaca versi: tombol tetap mengunduh rilis terbaru lewat tautan cadangan */ });
+})();
+</script>
+</body>
+</html>
