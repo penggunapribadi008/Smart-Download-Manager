@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Smart Download Manager",
-  "version": "1.5.3",
+  "version": "1.6.1",
   "description": "Alihkan unduhan browser ke aplikasi Smart Download Manager.",
   "icons": {
     "16": "icon16.png",
@@ -48,5 +48,6 @@
   "minimum_chrome_version": "111",
   "host_permissions": [
     "<all_urls>"
-  ]
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApPqZDM2SRyMG4iZfMWPQ6OeN+ieqXEO/teddscuslM4ma2+kG0yIaYBz/eRgAnBjSihd06aYRnKsKPckZNWndWAw8R1UrQpMPqH2+sr3tAAKG+eNraHtm6DXK07zp22QKZ+g7fkx5eH6KzIKvPjasqk1PCBGAbCBqcY4epme/X8+9JsBWAK40Uw2aHbU9zyGKpeZAN8HI0vz2xrd7k63rBNtwF7xrcLpDvSNyoQ25Ca3AKX7fYUnKJfVpb7ybxt8qtemQ7QM5JkreFxF/fLe8OS0+w/ngihm/xtTBbUMszLfGpnYKVx4iBAKl0UTRF6ph50AwXF7fEBa62aldXdfJwIDAQAB"
 }

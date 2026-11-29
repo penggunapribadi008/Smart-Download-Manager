@@ -82,6 +82,9 @@ pub struct Settings {
     /// Periksa pembaruan aplikasi otomatis (GitHub Releases).
     #[serde(default = "default_true")]
     pub auto_update: bool,
+    /// Tag rilis yang dipilih "Abaikan" di dialog pembaruan (tidak ditawarkan lagi otomatis).
+    #[serde(default)]
+    pub skip_version: String,
 }
 
 /// Kategori buatan pengguna: `n` nama, `d` folder (kosong = otomatis), `e` daftar ekstensi.
@@ -123,6 +126,7 @@ impl Default for Settings {
             cats: Vec::new(),
             theme: String::new(),
             auto_update: true,
+            skip_version: String::new(),
         }
     }
 }

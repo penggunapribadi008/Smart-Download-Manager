@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.5.3. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.6.1. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -198,3 +198,7 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 - 2026-11-29 (v1.5.2): (1) "Buka Ekstensi" tidak lagi memakai `cmd start chrome` (error "Windows cannot find 'chrome'" bila Chrome tidak ada); kini `sys::default_browser()` membaca browser bawaan dari registri (Chrome/Brave/Edge) dan menjalankan exe-nya langsung; browser lain: hanya .zip ditampilkan di Explorer. (2) Tabel utama: kolom Progress + badge Status digabung jadi satu `StatusRing` (main.slint): cincin biru = berjalan, kuning = jeda, abu = antrian, persen di tengah; selesai = lingkaran hijau + centang; gagal = lingkaran merah + X. Sort "Progress" (key 3) tidak ada lagi di header. (3) Lebar kolom Nama File bisa diseret di pegangan kanan header (klik ganda = otomatis); `name-w` hanya di memori (belum disimpan ke pengaturan).
 
 - 2026-11-29 (v1.5.3): popup ekstensi didesain ulang (kartu + saklar, titik status, ikut tema terang/gelap); teks: "Unduh menggunakan Smart Download Manager" dan "Tombol Unduh Video". Halaman Opsi lanjutan (options.html/js) dan `options_page` dihapus; `ext.rs` tidak lagi menyertakannya.
+
+- 2026-11-29 (v1.6.0): (1) fitur lebar kolom Nama File yang bisa diseret dibuang (menyisakan kolom kosong di antara Nama dan Type); (2) StatusRing diperkecil (26px, persen 7.5px); (3) pembaruan otomatis hanya diperiksa saat dashboard terbuka (`ui::main_visible`, polling 3 dtk di `start_auto_update`, jeda min 10 menit); di tray tidak ada pemeriksaan; (4) dialog pembaruan punya 3 tombol: Abaikan (simpan `Settings.skip_version`, tidak ditawarkan lagi otomatis), Ingatkan nanti (tutup; ditawarkan lagi saat dashboard dibuka berikutnya), Update. Tombol Periksa sekarang di Pengaturan tetap menawarkan versi yang diabaikan.
+
+- 2026-11-29 (v1.6.1): manifest ekstensi diberi field `key` (kunci publik dari extension-key.pem) supaya ID ekstensi tetap sama di semua versi; tanpa ini Chrome memberi ID baru tiap zip ditarik sehingga ekstensi dobel. Kunci privat tidak dipakai Chrome untuk ini.

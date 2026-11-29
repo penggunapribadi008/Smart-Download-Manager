@@ -1547,7 +1547,7 @@ pub fn open_settings() {
                 match r {
                     Ok(Some(u)) => {
                         w.set_upd_msg(format!("Versi {} tersedia.", u.label).into());
-                        offer_update(u, true);
+                        offer_update(u);
                     }
                     Ok(None) => w.set_upd_msg("Kamu sudah memakai versi terbaru.".into()),
                     Err(e) => w.set_upd_msg(e.into()),
@@ -1630,7 +1630,6 @@ pub fn apply_theme_all() {
 thread_local! {
     static UPD: RefCell<Option<UpdateDialog>> = RefCell::new(None);
     /// tag rilis yang sudah ditawarkan di sesi ini (pemeriksaan otomatis tidak mengulang tawaran yang sama)
-    static UPD_SEEN: RefCell<String> = RefCell::new(String::new());
     static UPD_INFO: RefCell<Option<update::Update>> = RefCell::new(None);
     static UPD_CANCEL: RefCell<Option<Arc<std::sync::atomic::AtomicBool>>> = RefCell::new(None);
 }
@@ -1653,17 +1652,13 @@ fn close_update() {
     let _ = slint::invoke_from_event_loop(|| UPD.with(|u| *u.borrow_mut() = None));
 }
 
-/// Tampilkan dialog pembaruan. `manual` = dari tombol "Periksa sekarang" (selalu tampil);
-/// pemeriksaan otomatis hanya menawarkan satu rilis sekali per sesi aplikasi.
-pub fn offer_update(u: update::Update, manual: bool) {
-    if !manual && UPD_SEEN.with(|s| *s.borrow() == u.tag) {
-        return;
-    }
-    UPD_SEEN.with(|s| *s.borrow_mut() = u.tag.clone());
+/// Tampilkan dialog pembaruan: Abaikan (versi ini tidak ditawarkan lagi), Ingatkan nanti, atau Update.
+pub fn offer_update(u: update::Update) {
     if upd_win().is_none() {
         let Ok(win) = UpdateDialog::new() else { return };
         win.global::<ThemeCtl>().set_mode(ui::theme_mode());
         win.on_later(close_update);
+        win.on_skip(skip_update);
         win.on_install(start_update);
         win.window().on_close_requested(|| {
             upd_cancel_download();
@@ -1684,6 +1679,16 @@ pub fn offer_update(u: update::Update, manual: bool) {
     win.set_can_install(true);
     UPD_INFO.with(|i| *i.borrow_mut() = Some(u));
     crate::ui::show_centered(&win, UpdateDialog::set_top_most);
+}
+
+/// "Abaikan": ingat versi ini supaya pemeriksaan otomatis tidak menawarkannya lagi (tombol manual tetap bisa).
+fn skip_update() {
+    if let Some(u) = UPD_INFO.with(|i| i.borrow().clone()) {
+        let mut s = core().settings.lock().unwrap().clone();
+        s.skip_version = u.tag;
+        core().save_settings(s);
+    }
+    close_update();
 }
 
 fn start_update() {
@@ -1754,20 +1759,38 @@ fn update_failed(weak: slint::Weak<UpdateDialog>, msg: String) {
     });
 }
 
-/// Pemeriksaan pembaruan otomatis: sekali ±12 detik setelah aplikasi menyala, lalu tiap 6 jam.
-/// Mengikuti pengaturan "Perbarui otomatis" (dibaca ulang tiap putaran).
+/// Pemeriksaan pembaruan otomatis hanya jalan saat dashboard dibuka: begitu dashboard terlihat
+/// (saat aplikasi dibuka atau dibuka lagi dari tray) dan pemeriksaan terakhir sudah lebih dari 10 menit lalu.
+/// Selama aplikasi hanya di tray, tidak ada pemeriksaan. Mengikuti pengaturan "Perbarui otomatis".
+static MAIN_VIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 pub fn start_auto_update() {
     let c = core().clone();
     host::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(12)).await;
+        let mut was_visible = false;
+        let mut last: Option<Instant> = None;
         loop {
-            let on = c.settings.lock().unwrap().auto_update;
-            if on {
-                if let Ok(Some(u)) = update::check(&c).await {
-                    let _ = slint::invoke_from_event_loop(move || offer_update(u, false));
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            // status jendela hanya bisa dibaca di thread UI; hasilnya dibaca pada putaran berikutnya
+            let _ = slint::invoke_from_event_loop(|| {
+                MAIN_VIS.store(ui::main_visible(), std::sync::atomic::Ordering::Relaxed);
+            });
+            let visible = MAIN_VIS.load(std::sync::atomic::Ordering::Relaxed);
+            let opened = visible && !was_visible;
+            was_visible = visible;
+            if !opened || !c.settings.lock().unwrap().auto_update {
+                continue;
+            }
+            if last.map(|t| t.elapsed() < Duration::from_secs(600)).unwrap_or(false) {
+                continue;
+            }
+            last = Some(Instant::now());
+            if let Ok(Some(u)) = update::check(&c).await {
+                let skipped = c.settings.lock().unwrap().skip_version == u.tag;
+                if !skipped {
+                    let _ = slint::invoke_from_event_loop(move || offer_update(u));
                 }
             }
-            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
         }
     });
 }

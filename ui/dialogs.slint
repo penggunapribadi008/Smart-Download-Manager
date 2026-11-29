@@ -1265,6 +1265,7 @@ export component UpdateDialog inherits Window {
 
     callback install();
     callback later();
+    callback skip();
 
     VerticalLayout {
         padding: 18px;
@@ -1322,8 +1323,10 @@ export component UpdateDialog inherits Window {
             padding-top: 4px;
             spacing: 8px;
             alignment: end;
-            NBtn { width: 92px; text: root.busy ? "Batal" : "Nanti"; clicked => { root.later(); } }
-            NBtn { width: 176px; text: "Perbarui sekarang"; icon: "download"; primary: true; enabled: root.can-install && !root.busy; clicked => { root.install(); } }
+            if root.busy : NBtn { width: 92px; text: "Batal"; clicked => { root.later(); } }
+            if !root.busy : NBtn { width: 92px; text: "Abaikan"; clicked => { root.skip(); } }
+            if !root.busy : NBtn { width: 124px; text: "Ingatkan nanti"; clicked => { root.later(); } }
+            if !root.busy : NBtn { width: 110px; text: "Update"; icon: "download"; primary: true; enabled: root.can-install; clicked => { root.install(); } }
         }
     }
 }

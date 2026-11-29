@@ -611,6 +611,18 @@ fn show_centered_opt<C: ComponentHandle + 'static>(c: &C, set_top: fn(&C, bool),
     }
 }
 
+/// Dashboard sedang terbuka (terlihat dan tidak diminimalkan)? Dipakai pemeriksaan pembaruan otomatis.
+/// Hanya boleh dipanggil dari thread UI.
+pub fn main_visible() -> bool {
+    MAIN.with(|m| {
+        m.borrow()
+            .as_ref()
+            .and_then(|w| w.upgrade())
+            .map(|ui| ui.window().is_visible() && !ui.window().is_minimized())
+            .unwrap_or(false)
+    })
+}
+
 pub fn show_window(ui: &MainWindow) {
     let _ = ui.show();
     ui.window().set_minimized(false);
