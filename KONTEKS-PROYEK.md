@@ -4,7 +4,7 @@ Pemilik: Rama. Diperbarui Claude tiap chat baru; unggah file ini di awal chat su
 
 ## Ringkasan
 Download manager desktop Windows: unduhan multi-koneksi, resume, tray, ekstensi Chrome/Edge.
-Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.6.1. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
+Stack: Rust native + Slint (tanpa WebView/Node); satu-satunya JS = ekstensi browser. Versi saat ini: 1.6.2. Catatan versi di bawah sampai v0.4.2 menyangkut versi Tauri lama yang sudah dihapus; logikanya dipertahankan di port native.
 Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 
 ## Yang sudah dikerjakan
@@ -202,3 +202,5 @@ Repo: https://github.com/penggunapribadi008/Smart-Download-Manager
 - 2026-11-29 (v1.6.0): (1) fitur lebar kolom Nama File yang bisa diseret dibuang (menyisakan kolom kosong di antara Nama dan Type); (2) StatusRing diperkecil (26px, persen 7.5px); (3) pembaruan otomatis hanya diperiksa saat dashboard terbuka (`ui::main_visible`, polling 3 dtk di `start_auto_update`, jeda min 10 menit); di tray tidak ada pemeriksaan; (4) dialog pembaruan punya 3 tombol: Abaikan (simpan `Settings.skip_version`, tidak ditawarkan lagi otomatis), Ingatkan nanti (tutup; ditawarkan lagi saat dashboard dibuka berikutnya), Update. Tombol Periksa sekarang di Pengaturan tetap menawarkan versi yang diabaikan.
 
 - 2026-11-29 (v1.6.1): manifest ekstensi diberi field `key` (kunci publik dari extension-key.pem) supaya ID ekstensi tetap sama di semua versi; tanpa ini Chrome memberi ID baru tiap zip ditarik sehingga ekstensi dobel. Kunci privat tidak dipakai Chrome untuk ini.
+
+- 2026-11-29 (v1.6.2): StatusRing diperkecil lagi jadi 22px (garis 2px, persen 7px); kolom Status 44px. Ekstensi 1.5.3 dan 1.6.1 yang dobel di Chrome = ID lama (dari path) vs ID tetap dari `key`; cukup hapus yang lama sekali.
